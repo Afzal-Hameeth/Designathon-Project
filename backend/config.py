@@ -18,12 +18,22 @@ class Settings:
     embed_model_path: str = str((BASE_DIR / (os.getenv("EMBED_MODEL_PATH") or "../Embedding_model")).resolve())
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
-    gemini_model: str = os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+    gemini_model: str = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
     gemini_temperature: float = float(os.getenv("GEMINI_TEMPERATURE") or 0.2)
+
+    chunks_per_batch: int = int(os.getenv("CHUNKS_PER_BATCH") or 3)
+    obligations_per_batch: int = int(os.getenv("OBLIGATIONS_PER_BATCH") or 3)
+    action_due_buffer_days: int = int(os.getenv("ACTION_DUE_BUFFER_DAYS") or 7)
+    extraction_concurrency: int = int(os.getenv("EXTRACTION_CONCURRENCY") or 8)
+    duplicate_similarity: float = float(os.getenv("DUPLICATE_SIMILARITY") or 0.92)
+    applicability_vector_threshold: float = float(os.getenv("APPLICABILITY_VECTOR_THRESHOLD") or 0.85)
 
     documents_dir: Path = BASE_DIR / "documents"
     data_dir: Path = BASE_DIR / "data"
     schemas_dir: Path = BASE_DIR / "schemas"
+    uploads_dir: Path = BASE_DIR / "uploads" / "circulars"
+    extracted_dir: Path = BASE_DIR / "extracted"
+    sqlite_path: Path = BASE_DIR / "db.sqlite3"
 
     handbook_pdf_name: str = "Arthveda_Securities_Policy_Handbook.pdf"
     control_register_name: str = "Arthveda_Control_Register.xlsx"

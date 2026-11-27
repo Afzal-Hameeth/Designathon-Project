@@ -9,9 +9,19 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 import uvicorn
 
+from config import settings
 from database import close_db, init_db
 from database.neo4j_client import close_driver
+from repositories import circular_repository
+from routers.action_plan_router import router as action_plan_router
+from routers.circular_router import router as circular_router
+from routers.circular_ws_router import router as circular_ws_router
+from routers.gap_router import router as gap_router
 from routers.graph_router import router as graph_router
+from services.circulars.circular_service import CircularService
+from services.circulars.pipeline import CircularPipeline
+from services.progress_broker import ProgressBroker
+from services.task_registry import TaskRegistry
 from utils.embedding_model import get_embedding_model
 from utils.llm import get_llm
 
@@ -29,15 +39,27 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
+    interrupted = await circular_repository.mark_interrupted()
+    if interrupted:
+        logger.warning("Marked %s circular(s) interrupted by the last shutdown as failed", interrupted)
+    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+    settings.extracted_dir.mkdir(parents=True, exist_ok=True)
+
     app.state.embedder = get_embedding_model()
     await app.state.embedder.warmup()
     app.state.llm = get_llm()
     if not app.state.llm.available:
         logger.warning("GEMINI_API_KEY is not set; LLM features are disabled")
     logger.info("Embedding model and LLM client (%s) ready", app.state.llm.model)
+
+    app.state.progress_broker = ProgressBroker()
+    app.state.tasks = TaskRegistry()
+    pipeline = CircularPipeline(app.state.llm, app.state.embedder, app.state.progress_broker.publish)
+    app.state.circular_service = CircularService(pipeline, app.state.tasks)
     try:
         yield
     finally:
+        await app.state.tasks.shutdown()
         await app.state.llm.aclose()
         await close_driver()
         await close_db()
@@ -58,6 +80,10 @@ app.add_middleware(
 )
 
 app.include_router(graph_router)
+app.include_router(circular_router)
+app.include_router(gap_router)
+app.include_router(action_plan_router)
+app.include_router(circular_ws_router)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 """Graph-specific embedding helpers: which nodes are embedded and the text used for each."""
 
-EMBEDDED_LABELS = ("PolicySection", "Control", "System")
+EMBEDDED_LABELS = ("Organization", "PolicySection", "Control", "System")
 
 
 def node_embedding_text(label: str, props: dict) -> str:
+    if label == "Organization":
+        return f'{props["name"]}. Regulated as: {", ".join(props["entity_types"])}. {props["description"]}'
     if label == "PolicySection":
         return f'{props["breadcrumb"]}: {props["text"]}'
     if label == "Control":

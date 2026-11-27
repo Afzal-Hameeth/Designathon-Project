@@ -5,11 +5,15 @@ from services import embedding_service
 from utils.embedding_model import get_embedding_model
 
 VECTOR_INDEXES = {
+    "Organization": "organization_vec",
     "PolicySection": "policy_section_vec",
     "Control": "control_vec",
     "System": "system_vec",
 }
-FULLTEXT_INDEX = "policy_section_text"
+FULLTEXT_INDEXES = {
+    "policy_section_text": ("PolicySection", ["title", "text"]),
+    "organization_text": ("Organization", ["name", "entity_types", "entity_aliases", "description"]),
+}
 
 
 class GraphValidationError(ValueError):
@@ -61,11 +65,18 @@ async def _create_constraints_and_indexes(session, labels: list[str]) -> None:
             f"CREATE CONSTRAINT {label.lower()}_id_unique IF NOT EXISTS "
             f"FOR (n:`{label}`) REQUIRE n.id IS UNIQUE",
         )
-    await _run(
-        session,
-        f"CREATE FULLTEXT INDEX {FULLTEXT_INDEX} IF NOT EXISTS "
-        "FOR (n:PolicySection) ON EACH [n.title, n.text]",
-    )
+    for index_name, (label, properties) in FULLTEXT_INDEXES.items():
+        existing = await session.run(
+            "SHOW FULLTEXT INDEXES YIELD name, properties WHERE name = $name RETURN properties", name=index_name
+        )
+        record = await existing.single()
+        if record is not None and list(record["properties"]) != properties:
+            await _run(session, f"DROP INDEX {index_name}")
+        fields = ", ".join(f"n.{prop}" for prop in properties)
+        await _run(
+            session,
+            f"CREATE FULLTEXT INDEX {index_name} IF NOT EXISTS FOR (n:`{label}`) ON EACH [{fields}]",
+        )
 
 
 async def _create_vector_indexes(session, dimensions: int) -> None:
