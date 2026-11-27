@@ -1,0 +1,74 @@
+import { useMemo, useRef, useState } from 'react'
+import Icon from './Icon'
+import { useApp } from '../context/AppContext'
+import { useOutsideClick } from '../utils/hooks'
+
+export default function Topbar({ title, subtitle, action }) {
+  const { role, findings, circulars, docs, navigate, openFinding, unread, setUnread } = useApp()
+  const [searching, setSearching] = useState(false)
+  const [query, setQuery] = useState('')
+  const [notices, setNotices] = useState(false)
+  const searchRef = useRef(null)
+  const noticeRef = useRef(null)
+
+  const closeSearch = () => { setSearching(false); setQuery('') }
+  useOutsideClick(searchRef, closeSearch, searching)
+  useOutsideClick(noticeRef, () => setNotices(false), notices)
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return []
+    if (role === 'admin') {
+      return docs
+        .filter(d => `${d.name} ${d.type} ${d.owner}`.toLowerCase().includes(q))
+        .slice(0, 5)
+        .map(d => ({ key: `doc-${d.name}`, icon: 'book', title: d.name, sub: `${d.type} · ${d.owner}`, run: () => navigate('sources') }))
+    }
+    const matchedFindings = findings
+      .filter(f => `${f.title} ${f.regulator} ${f.clause} ${f.owner}`.toLowerCase().includes(q))
+      .slice(0, 4)
+      .map(f => ({ key: `finding-${f.id}`, icon: 'review', title: f.title, sub: `${f.regulator} · ${f.clause}`, run: () => openFinding(f.id) }))
+    const matchedCirculars = circulars
+      .filter(c => `${c.title} ${c.reg} ${c.no}`.toLowerCase().includes(q))
+      .slice(0, 3)
+      .map(c => ({ key: `circular-${c.no}`, icon: 'file', title: c.title, sub: `${c.reg} · ${c.no}`, run: () => navigate('circulars') }))
+    return [...matchedFindings, ...matchedCirculars]
+  }, [query, role, docs, findings, circulars, navigate, openFinding])
+
+  const urgent = findings.filter(f => f.status === 'Pending review' && f.days <= 30).length
+  const needsReview = docs.filter(d => d.status === 'Needs review').length
+  const notifications = role === 'admin'
+    ? [
+        { icon: 'alert', tone: '', title: needsReview ? `${needsReview} source${needsReview === 1 ? '' : 's'} need${needsReview === 1 ? 's' : ''} review` : 'All sources are indexed', sub: 'Knowledge sources', run: () => navigate('sources') },
+        { icon: 'check', tone: 'success', title: 'Ingestion jobs completed', sub: 'Today, 10:18', run: () => navigate('ingestion') },
+      ]
+    : [
+        { icon: 'alert', tone: '', title: urgent ? `${urgent} finding${urgent === 1 ? '' : 's'} due within 30 days` : 'No urgent findings', sub: urgent ? 'Awaiting officer review' : 'You’re on track', run: () => navigate('review') },
+        { icon: 'check', tone: 'success', title: 'Policy graph synchronized', sub: '12 minutes ago', run: () => navigate('audit') },
+      ]
+
+  const openNotice = item => { setUnread(false); setNotices(false); item.run() }
+  const pick = item => { closeSearch(); item.run() }
+
+  return <header className="topbar"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div><div className="top-actions">
+    {searching && <div className="global-search" ref={searchRef}>
+      <Icon name="search" size={15}/>
+      <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={role === 'admin' ? 'Search knowledge sources...' : 'Search findings and regulations...'} onKeyDown={e => {
+        if (e.key === 'Escape') closeSearch()
+        if (e.key === 'Enter' && results[0]) pick(results[0])
+      }}/>
+      <button onClick={closeSearch} aria-label="Close search"><Icon name="close" size={14}/></button>
+      {query.trim() && <div className="search-results">
+        {results.length ? results.map(r => <button key={r.key} onClick={() => pick(r)}><span className="icon-box"><Icon name={r.icon} size={14}/></span><span><b>{r.title}</b><small>{r.sub}</small></span></button>)
+          : <div className="search-empty">No results for “{query.trim()}”</div>}
+      </div>}
+    </div>}
+    {action}<button className="icon-button" onClick={() => searching ? closeSearch() : setSearching(true)} title="Search"><Icon name="search"/></button>
+    <div className="notice-anchor" ref={noticeRef}>
+      <button className="icon-button notification" onClick={() => setNotices(!notices)} title="Notifications" aria-expanded={notices}><Icon name="bell"/>{unread && <i/>}</button>
+      {notices && <div className="notification-popover"><div><b>Notifications</b>{unread ? <button className="text-btn" onClick={() => setUnread(false)}>Mark all as read</button> : <small>All caught up</small>}</div>
+        {notifications.map(item => <button key={item.title} onClick={() => openNotice(item)}><span className={`icon-box ${item.tone}`}><Icon name={item.icon} size={15}/></span><span><b>{item.title}</b><small>{item.sub}</small></span></button>)}
+      </div>}
+    </div>
+  </div></header>
+}
