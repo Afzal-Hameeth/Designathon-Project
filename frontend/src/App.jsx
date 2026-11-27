@@ -16,6 +16,7 @@ import AdminPage from './pages/AdminPage'
 import { AppContext } from './context/AppContext'
 import { seedFindings, seedActions, seedJobs, seedUsers, defaultSettings, auditSeed, adminDocs, circulars as seedCirculars } from './data/seed'
 import { analyzeUpload } from './data/obligations'
+import { regulatorSites } from './data/regulatorFeeds'
 import { demoTodayLabel, fromIso } from './utils/dates'
 import { formatSize } from './utils/hooks'
 
@@ -27,6 +28,7 @@ export default function App() {
   const [circulars, setCirculars] = useState(seedCirculars)
   const [audit, setAudit] = useState(auditSeed)
   const [docs, setDocs] = useState(adminDocs)
+  const [feed, setFeed] = useState(regulatorSites)
   const [jobs, setJobs] = useState(seedJobs)
   const [users, setUsers] = useState(seedUsers)
   const [settings, setSettings] = useState(defaultSettings)
@@ -78,25 +80,39 @@ export default function App() {
   const createAction = f => setActions(list => [{
     ref: `ACT-${String(f.id).padStart(4, '0')}`, findingId: f.id, action: f.action, owner: f.owner,
     severity: f.severity, due: f.due, regulator: f.regulator, clause: f.clause, status: 'Assigned',
+    policyUpdate: f.policyUpdate,
   }, ...list.filter(a => a.findingId !== f.id)])
+
+  // Shared by uploads and regulator feeds: analyze each regulation, list its obligations,
+  // send the gaps to the review queue and record it in the audit trail.
+  const ingestRegulations = (items, source) => {
+    let nextId = findings.reduce((max, f) => Math.max(max, f.id), 0) + 1
+    const built = items.map(item => {
+      const circular = {
+        reg: item.reg, title: item.title, no: item.no, type: item.type, date: item.date,
+        added: demoTodayLabel(), addedBy: item.addedBy, obligations: item.obligations, gaps: item.gaps, status: 'Analysis complete',
+      }
+      const analysis = analyzeUpload(circular, nextId)
+      nextId += analysis.findings.length
+      return { circular: { ...circular, items: analysis.items }, found: analysis.findings }
+    })
+    const nos = new Set(built.map(b => b.circular.no))
+    setCirculars(c => [...built.map(b => b.circular), ...c.filter(x => !nos.has(x.no))])
+    setFindings(fs => [...fs.filter(f => !nos.has(f.circularNo)), ...built.flatMap(b => b.found)])
+    built.forEach(({ circular, found }) => addAudit('Added regulation', circular.title, `${circular.reg} · ${circular.no} · ${circular.obligations} obligations extracted · ${found.length} sent to review · from ${source}`))
+    return built
+  }
 
   // Both roles can upload; the audit entry and the "added by" name follow whoever is signed in.
   const handleUploaded = (file, meta) => {
     if (meta.mode === 'regulation') {
       const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
-      const circular = {
-        reg: meta.regulator, title, no: meta.reference || `UPLOAD-${String(Date.now()).slice(-5)}`,
-        type: meta.docType, date: fromIso(meta.published), added: demoTodayLabel(), addedBy: role === 'admin' ? 'Admin User' : 'Priya Nair',
-        obligations: 4 + (title.length % 5), gaps: 1 + (title.length % 3), status: 'Analysis complete',
-      }
-      // Mock analysis: list every obligation and send the gaps to the review queue.
-      const nextId = findings.reduce((max, f) => Math.max(max, f.id), 0) + 1
-      const analysis = analyzeUpload(circular, nextId)
-      circular.items = analysis.items
-      setCirculars(c => [circular, ...c.filter(x => x.no !== circular.no)])
-      setFindings(fs => [...fs.filter(f => f.circularNo !== circular.no), ...analysis.findings])
-      addAudit('Added regulation', title, `${meta.regulator} · ${circular.no} · ${circular.obligations} obligations extracted · ${analysis.findings.length} sent to review`)
-      notify(`${title} was analyzed: ${circular.obligations} obligations, ${analysis.findings.length} sent to the review queue.`)
+      const [built] = ingestRegulations([{
+        reg: meta.regulator, title, no: meta.reference || `UPLOAD-${String(Date.now()).slice(-5)}`, type: meta.docType,
+        date: fromIso(meta.published), addedBy: role === 'admin' ? 'Admin User' : 'Priya Nair',
+        obligations: 4 + (title.length % 5), gaps: 1 + (title.length % 3),
+      }], 'an uploaded document')
+      notify(`${title} was analyzed: ${built.circular.obligations} obligations, ${built.found.length} sent to the review queue.`)
       return
     }
     const doc = {
@@ -107,10 +123,22 @@ export default function App() {
     addAudit('Added knowledge source', doc.name, `${doc.type} · ${doc.chunks} sections detected`)
     notify(`${doc.name} was added and is ready for review.`)
   }
+
+  // Pulls the new publications from one regulator's website, or from every site when `only` is empty.
+  const syncFeed = only => {
+    const sites = feed.filter(s => (!only || s.reg === only) && s.items.length)
+    if (!sites.length) { notify('Regulator websites are already up to date.'); return }
+    const items = sites.flatMap(s => s.items.map(item => ({ ...item, reg: s.reg, addedBy: 'Regulator feed' })))
+    ingestRegulations(items, 'the regulator website feed')
+    setFeed(list => list.map(s => ((!only || s.reg === only) ? { ...s, items: [], checked: 'Just now' } : s)))
+    notify(`${items.length} new publication${items.length === 1 ? '' : 's'} synced from regulator websites.`)
+  }
+
   const context = {
     role, findings, setFindings, actions, setActions, circulars, setCirculars, docs, setDocs, jobs, setJobs, users, setUsers,
     settings, setSettings, audit, addAudit, createAction, notify, navigate, openFinding, unread, setUnread,
     openUpload: mode => setUpload(mode === 'regulation' ? 'regulation' : 'source'),
+    feed, syncFeed,
   }
 
   if (!role) return <Login onLogin={login}/>

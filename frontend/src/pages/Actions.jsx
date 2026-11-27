@@ -34,11 +34,12 @@ export default function Actions() {
       </div>
       <div className="toolbar"><div className="search-box"><Icon name="search" size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search actions..."/></div><div className="select-button"><Icon name="filter" size={16}/><select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter by status"><option>All</option>{STAGES.map(s => <option key={s}>{s}</option>)}</select></div><span className="result-count">{shown.length} action{shown.length === 1 ? '' : 's'}</span></div>
       <div className="table-panel">
-        <div className="table-head actions"><span>ACTION</span><span>OWNER</span><span>SEVERITY</span><span>DUE DATE</span><span>STATUS</span><span></span></div>
+        <div className="table-head actions"><span>ACTION</span><span>SEVERITY</span><span>DUE DATE</span><span>OWNER</span><span>STATUS</span><span></span></div>
         {shown.map(a => <div className="table-row actions" key={a.ref}>
-          <div><b>{a.action}</b><small>{a.ref} · {a.regulator} {a.clause}</small></div>
+          <div><b>{a.action}</b><small>{a.ref} · {a.regulator} {a.clause}</small>{a.policyUpdate && <div className="policy-callout" title={a.policyUpdate}><span className="policy-callout-label"><Icon name="sparkle" size={11}/> Policy update</span><p>{a.policyUpdate}</p></div>}</div>
+          <Badge tone={a.severity.toLowerCase()}>{a.severity}</Badge><span>{a.due}</span>
           <div className="owner"><span className="avatar">{initialsOf(a.owner)}</span><b>{a.owner}</b></div>
-          <Badge tone={a.severity.toLowerCase()}>{a.severity}</Badge><span>{a.due}</span><Badge tone={TONE[a.status]}>{a.status}</Badge>
+          <Badge tone={TONE[a.status]}>{a.status}</Badge>
           <button className="icon-button small" onClick={() => advance(a)} disabled={a.status === 'Verified closed'} title={a.status === 'Verified closed' ? 'Action closed' : NEXT_LABEL[a.status]} aria-label={a.status === 'Verified closed' ? 'Action closed' : NEXT_LABEL[a.status]}><Icon name={a.status === 'Submitted for verification' ? 'fileCheck' : a.status === 'Verified closed' ? 'circleCheck' : 'arrow'}/></button>
         </div>)}
         {!shown.length && <div className="empty"><span className="icon-box"><Icon name="search"/></span><b>{actions.length ? 'No matching actions' : 'No actions yet'}</b><p>{actions.length ? 'Try a different search or status filter.' : 'Approve a finding to create its action.'}</p></div>}
