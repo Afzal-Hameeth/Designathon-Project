@@ -1,11 +1,12 @@
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
-from database.models import ReviewStatus
+from database.models import ReviewStatus, UserAccount, UserRole
+from routers.auth_dependencies import current_user, require_roles
 from schemas.finding_api import FindingOut, FindingReviewIn
 from services.findings import finding_service
 from services.findings.finding_service import FindingConflictError, FindingNotFoundError, InvalidReviewError
 
-router = APIRouter(prefix="/api/findings", tags=["findings"])
+router = APIRouter(prefix="/api/findings", tags=["findings"], dependencies=[Depends(current_user)])
 
 
 @router.get("", response_model=list[FindingOut])
@@ -22,9 +23,13 @@ async def get_finding(obligation_id: int):
 
 
 @router.patch("/{obligation_id}/review", response_model=FindingOut)
-async def review_finding(obligation_id: int, review: FindingReviewIn):
+async def review_finding(
+    obligation_id: int,
+    review: FindingReviewIn,
+    officer: UserAccount = Depends(require_roles(UserRole.COMPLIANCE_OFFICER)),
+):
     try:
-        return await finding_service.review(obligation_id, review)
+        return await finding_service.review(obligation_id, review, officer.name)
     except FindingNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except FindingConflictError as error:

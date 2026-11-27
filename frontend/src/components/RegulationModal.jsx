@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import Icon from './Icon'
 import Badge from './Badge'
+import Portal from './Portal'
 import RegulationSummary from './RegulationSummary'
 import LoadState from './LoadState'
 import { useApp } from '../context/AppContext'
@@ -12,6 +13,7 @@ import { useRunGapAnalysis } from '../hooks/useRunGapAnalysis'
 import { downloadCsv } from '../utils/downloadCsv'
 import { useEscape, initialsOf } from '../utils/hooks'
 import { capitalize } from '../api/mappers/text'
+import { ACTION_STATUS_LABELS } from '../api/mappers/action'
 
 const STAGES = ['Assigned', 'In progress', 'Submitted for verification', 'Verified closed']
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low']
@@ -20,8 +22,9 @@ const SEVERITIES = ['Critical', 'High', 'Medium', 'Low']
 function trackFinding(finding, actions) {
   if (finding.status === 'Pending review') return { state: 'unassigned', step: 0 }
   if (finding.status === 'Rejected') return { state: 'rejected', step: 0 }
+  // A person only receives their own actions, so the finding's own record of its action is the fallback.
   const action = actions.find(a => a.findingCodes.includes(finding.code))
-  const stage = action ? action.status : 'Assigned'
+  const stage = action ? action.status : ACTION_STATUS_LABELS[finding.actionStage] || 'Assigned'
   return { state: 'assigned', step: STAGES.indexOf(stage) + 1, stage, owner: action ? action.owner : finding.owner }
 }
 
@@ -129,7 +132,7 @@ export default function RegulationModal({ circular, canManage, onClose, onReview
     onError: error => notify(error.message, 'error'),
   })
 
-  return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+  return <Portal><div className="modal-backdrop reg-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <div className="modal reg-modal" role="dialog" aria-modal="true" aria-label={circular.title}>
       <header className="reg-head">
         <span className={`reg-logo lg ${circular.reg.toLowerCase()}`}>{circular.reg.slice(0, 2)}</span>
@@ -199,5 +202,5 @@ export default function RegulationModal({ circular, canManage, onClose, onReview
         </div>
       </footer>
     </div>
-  </div>
+  </div></Portal>
 }

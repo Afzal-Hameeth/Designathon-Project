@@ -1,7 +1,5 @@
 """Prompt for the plain-language summary of a regulatory document and its impact on the organisation."""
 
-PROMPT_VERSION = "change-summary-v1"
-
 SYSTEM_INSTRUCTION = """\
 You write plain-language briefings on regulatory changes for busy managers who are not compliance specialists. \
 You receive a regulatory document's details, the obligations extracted from it and the result of the gap \

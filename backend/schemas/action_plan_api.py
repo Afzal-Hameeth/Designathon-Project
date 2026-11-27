@@ -37,7 +37,6 @@ class ActionPlanOut(_ORMModel):
     summary: str
     open_gap_codes: list[str]
     model: str
-    prompt_version: str
     validation_notes: list[str]
     review_status: str
     generated_at: datetime

@@ -55,10 +55,12 @@ export default function Topbar({ title, subtitle, action }) {
         { icon: 'alert', tone: '', title: needsReview ? `${needsReview} source${needsReview === 1 ? '' : 's'} need${needsReview === 1 ? 's' : ''} review` : 'All sources are indexed', sub: 'Knowledge sources', run: () => navigate('sources') },
         { icon: failed ? 'alert' : 'check', tone: failed ? '' : 'success', title: processing ? `${processing} regulation${processing === 1 ? '' : 's'} processing` : failed ? `${failed} regulation${failed === 1 ? '' : 's'} failed to process` : 'All regulations analysed', sub: 'Ingestion activity', run: () => navigate('ingestion') },
       ]
-    : [
-        { icon: 'alert', tone: '', title: urgent ? `${urgent} finding${urgent === 1 ? '' : 's'} due within 30 days` : 'No urgent findings', sub: urgent ? 'Awaiting officer review' : 'You’re on track', run: () => navigate('review') },
-        activity,
-      ]
+    : role === 'officer'
+      ? [
+          { icon: 'alert', tone: '', title: urgent ? `${urgent} finding${urgent === 1 ? '' : 's'} due within 30 days` : 'No urgent findings', sub: urgent ? 'Awaiting officer review' : 'You’re on track', run: () => navigate('review') },
+          activity,
+        ]
+      : [activity]
 
   const openNotice = item => { setUnread(false); setNotices(false); item.run() }
   const pick = item => { closeSearch(); item.run() }
@@ -66,7 +68,7 @@ export default function Topbar({ title, subtitle, action }) {
   return <header className="topbar"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div><div className="top-actions">
     {searching && <div className="global-search" ref={searchRef}>
       <Icon name="search" size={15}/>
-      <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={role === 'admin' ? 'Search knowledge sources...' : 'Search findings and regulations...'} onKeyDown={e => {
+      <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={role === 'admin' ? 'Search knowledge sources...' : role === 'officer' ? 'Search findings and regulations...' : 'Search regulations...'} onKeyDown={e => {
         if (e.key === 'Escape') closeSearch()
         if (e.key === 'Enter' && results[0]) pick(results[0])
       }}/>

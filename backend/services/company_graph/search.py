@@ -95,6 +95,11 @@ async def expand(
                 added.append(key)
         frontier = [(key, follow_rules) for key in added]
 
+    attach_edges(nodes, edges)
+
+
+def attach_edges(nodes: dict[tuple[str, str], EvidenceNode], edges: set[tuple[str, str, str]]) -> None:
+    """Records every (from, relationship type, to) edge on both of its end nodes, in a stable order."""
     by_id: dict[str, list[EvidenceNode]] = {}
     for node in nodes.values():
         by_id.setdefault(node.id, []).append(node)

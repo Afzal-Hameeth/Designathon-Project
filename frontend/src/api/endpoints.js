@@ -9,6 +9,8 @@ export const endpoints = {
   circularGapSummary: id => `/api/circulars/${id}/gaps/summary`,
   circularGapAnalysis: id => `/api/circulars/${id}/gap-analysis`,
   circularExport: id => `/api/circulars/${id}/export`,
+  circularSource: id => `/api/circulars/${id}/source`,
+  circularClauses: id => `/api/circulars/${id}/clauses`,
   circularActionPlan: id => `/api/circulars/${id}/action-plan`,
   circularSocket: id => `/ws/circulars/${id}`,
 
@@ -20,6 +22,12 @@ export const endpoints = {
   action: code => `/api/actions/${encodeURIComponent(code)}`,
 
   owners: () => '/api/owners',
+
+  login: () => '/api/auth/login',
+  me: () => '/api/auth/me',
+  users: () => '/api/users',
+  user: id => `/api/users/${id}`,
+
   audit: () => '/api/audit',
   graphSummary: () => '/api/graph/summary',
   graphIngest: () => '/api/graph/ingest',

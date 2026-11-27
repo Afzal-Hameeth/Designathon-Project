@@ -12,7 +12,6 @@ async def action_plan_out(circular_id: int) -> ActionPlanOut | None:
         summary=plan.summary,
         open_gap_codes=plan.open_gap_codes,
         model=plan.model,
-        prompt_version=plan.prompt_version,
         validation_notes=plan.validation_notes,
         review_status=plan.review_status,
         generated_at=plan.generated_at,

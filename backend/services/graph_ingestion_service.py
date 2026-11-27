@@ -1,7 +1,10 @@
 from collections import defaultdict
 
+from config import settings
 from database.neo4j_client import get_session
 from services import embedding_service
+from services.company_graph import sqlite_ingestion
+from services.graph_file_service import load_graph, load_schema
 from utils.embedding_model import get_embedding_model
 
 VECTOR_INDEXES = {
@@ -112,7 +115,10 @@ async def _write_embeddings(session, graph: dict) -> int:
 
 
 async def ingest_graph(graph: dict, schema: dict, reset: bool = False, embed: bool = True) -> dict:
+    """Validates the graph, then writes it to Neo4j (NEO4J_FLAG true) or to SQLite (NEO4J_FLAG false)."""
     validate_graph(graph, schema)
+    if not settings.neo4j_flag:
+        return await sqlite_ingestion.ingest_graph(graph, reset=reset, embed=embed)
     labels_by_id = {node["id"]: node["label"] for node in graph["nodes"]}
 
     nodes_by_label: dict[str, list[dict]] = defaultdict(list)
@@ -159,6 +165,8 @@ async def ingest_graph(graph: dict, schema: dict, reset: bool = False, embed: bo
 
 
 async def get_graph_summary() -> dict:
+    if not settings.neo4j_flag:
+        return await sqlite_ingestion.get_graph_summary()
     async with get_session() as session:
         node_result = await session.run(
             "MATCH (n) UNWIND labels(n) AS label RETURN label, count(*) AS count ORDER BY label"
@@ -170,8 +178,20 @@ async def get_graph_summary() -> dict:
         relationships = {record["type"]: record["count"] async for record in rel_result}
 
     return {
+        "store": "neo4j",
         "nodes": nodes,
         "relationships": relationships,
         "total_nodes": sum(nodes.values()),
         "total_relationships": sum(relationships.values()),
     }
+
+
+async def ingest_if_empty() -> dict | None:
+    """Loads the extracted company graph when the active store has no nodes, so gap analysis always has evidence.
+
+    Returns the ingestion summary, or None when the store already had a graph or no extracted graph exists.
+    """
+    if (await get_graph_summary())["total_nodes"] or not settings.extracted_graph_path.exists():
+        return None
+    graph = load_graph(settings.extracted_graph_path)
+    return await ingest_graph(graph, load_schema(settings.graph_schema_path))

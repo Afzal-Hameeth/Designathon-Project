@@ -1,4 +1,4 @@
-"""Finds the company context for an employee question in the Neo4j company graph.
+"""Finds the company context for an employee question in the company graph (Neo4j or SQLite, see NEO4J_FLAG).
 
 The question is embedded with the same model as the graph, matched by vector similarity against approved policy
 sections, controls and systems, and expanded one hop to the policies, owners, controls and systems linked to
@@ -8,9 +8,9 @@ only rest on approved policy.
 
 from dataclasses import dataclass
 
-from database.neo4j_client import get_session
+from services.company_graph.access import open_graph
 from services.company_graph.nodes import EvidenceNode
-from services.company_graph.search import Rules, expand, load_seeds, vector_search
+from services.company_graph.search import Rules
 from utils.embedding_model import EmbeddingModel
 
 APPROVED = "Approved"
@@ -45,17 +45,17 @@ class PolicySearch:
 
     async def search(self, question: str) -> PolicyContext:
         vector = (await self.embedder.aembed([question]))[0]
-        async with get_session() as session:
+        async with open_graph() as graph:
             seeds = (
                 [("PolicySection", node_id, score, "vector")
-                 for node_id, score in await vector_search(session, "PolicySection", vector, SECTION_LIMIT, APPROVED)]
+                 for node_id, score in await graph.vector_search("PolicySection", vector, SECTION_LIMIT, APPROVED)]
                 + [("Control", node_id, score, "vector")
-                   for node_id, score in await vector_search(session, "Control", vector, CONTROL_LIMIT)]
+                   for node_id, score in await graph.vector_search("Control", vector, CONTROL_LIMIT)]
                 + [("System", node_id, score, "vector")
-                   for node_id, score in await vector_search(session, "System", vector, SYSTEM_LIMIT)]
+                   for node_id, score in await graph.vector_search("System", vector, SYSTEM_LIMIT)]
             )
-            nodes = await load_seeds(session, seeds)
-            await expand(session, nodes, SEED_RULES, FOLLOW_RULES, EXPANSION_ROUNDS)
+            nodes = await graph.load_seeds(seeds)
+            await graph.expand(nodes, SEED_RULES, FOLLOW_RULES, EXPANSION_ROUNDS)
         kept = [node for node in nodes.values() if _is_approved(node)]
         for rank, node in enumerate(kept, start=1):
             node.rank = rank

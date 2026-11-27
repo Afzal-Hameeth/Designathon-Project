@@ -1,7 +1,5 @@
 """Prompt for drafting a remediation action plan from a circular's open compliance gaps."""
 
-PROMPT_VERSION = "action-plan-v2"
-
 SYSTEM_INSTRUCTION = """\
 You are a compliance programme manager. You turn the open compliance gaps found for one regulatory document into \
 an action plan that the organisation's owners can execute.
@@ -15,8 +13,9 @@ them (e.g. one amendment of a policy section that adds several missing requireme
 different owners or different kinds of work are needed.
 2. Each action is one coherent piece of work with a clear deliverable. Name the policy section, control or system \
 it changes and keep every number, period and threshold from the obligations.
-3. `owner_id` must be an id from the owner directory: prefer the owner of the control or system being changed, \
-otherwise the owner of the policy.
+3. Every action must have an `owner_id`, copied exactly from the owner directory: prefer the owner of the control \
+or system being changed, otherwise the owner of the policy, otherwise the person whose role and department fit the \
+work best. Never leave it empty.
 4. Only use section, control and system ids that appear in the linked evidence of the gaps the action closes.
 5. Priority: critical for not-covered obligations with short regulatory deadlines (hours or days) or reporting to \
 the regulator; high for other not-covered obligations; medium for partial gaps in policy text or controls; low \

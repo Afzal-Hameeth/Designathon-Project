@@ -3,19 +3,17 @@
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable
-from pathlib import Path
 
 from config import settings
 from database.models import Circular, CircularStatus
-from repositories import audit_repository, circular_repository, event_repository, obligation_repository
+from repositories import audit_repository, circular_repository, event_repository
 from schemas.circular_api import EventOut
 from services.action_plans.plan_service import ActionPlanService
 from services.circulars.applicability import ApplicabilityMatcher
-from services.circulars.chunker import Batch, build_batches, build_chunks, chunk_index_by_ref
 from services.circulars.consolidator import ObligationConsolidator
 from services.circulars.exporter import export_circular
+from services.circulars.extraction_agent import ExtractionAgent, ExtractionHooks
 from services.circulars.extractor import ObligationExtractor
-from services.circulars.layout import read_layout
 from services.circulars.structurer import DocumentStructurer
 from services.circulars.summariser import ChangeSummariser
 from services.gap_analysis.gap_service import GapAnalyser
@@ -27,8 +25,6 @@ logger = logging.getLogger(__name__)
 EventPublisher = Callable[[int, dict], None]
 TERMINAL_STAGES = {CircularStatus.PLANNED.value, CircularStatus.FAILED.value}
 
-EXTRACTION_PROGRESS_START = 0.22
-EXTRACTION_PROGRESS_END = 0.5
 ANALYSIS_PROGRESS_START = 0.62
 PLANNING_PROGRESS = 0.92
 
@@ -43,6 +39,10 @@ class CircularPipeline:
         self.gap_analyser = GapAnalyser(llm, embedder)
         self.summariser = ChangeSummariser(llm)
         self.action_plans = ActionPlanService(llm)
+        self.extraction_agent = ExtractionAgent(
+            self.structurer, self.extractor, self.consolidator, self.applicability,
+            ExtractionHooks(enter=self._enter, emit=self._emit, audit=self._audit, export=self._export),
+        )
 
     async def _emit(self, circular: Circular, stage: CircularStatus, message: str, progress: float | None) -> None:
         event = await event_repository.add(circular.id, stage.value, message, progress)
@@ -99,58 +99,8 @@ class CircularPipeline:
         await self._run_gap_analysis(circular)
 
     async def _run_extraction(self, circular: Circular) -> None:
-        await self._enter(circular, CircularStatus.PARSING, "Reading the PDF layout", 0.05)
-        layout = await asyncio.to_thread(read_layout, Path(circular.file_path))
-        footnotes = sum(1 for line in layout.lines if line.role == "footnote")
-        await self._emit(
-            circular, CircularStatus.PARSING,
-            f"Read {len(layout.body_lines)} body lines and {footnotes} footnote lines from {layout.page_count} pages", 0.1,
-        )
-
-        await self._enter(circular, CircularStatus.STRUCTURING, "Identifying metadata and sections", 0.12)
-        document = await self.structurer.structure(layout)
-        await circular_repository.save_metadata(circular, document.metadata, layout.page_count)
-        chunks = build_chunks(document.sections)
-        batches = build_batches(chunks, settings.chunks_per_batch)
-        clauses_by_ref = await circular_repository.replace_clauses(circular, document.sections, chunk_index_by_ref(chunks))
-        message = f"Found {len(document.sections)} sections, grouped into {len(chunks)} chunks and {len(batches)} batches"
-        if document.repairs:
-            message += f" ({len(document.repairs)} structure repairs applied)"
-        await self._emit(circular, CircularStatus.STRUCTURING, message, 0.2)
-
-        await self._enter(circular, CircularStatus.EXTRACTING, f"Extracting obligations from {len(batches)} batches", EXTRACTION_PROGRESS_START)
-
-        async def on_batch_done(batch: Batch, done: int, found: int) -> None:
-            progress = EXTRACTION_PROGRESS_START + (EXTRACTION_PROGRESS_END - EXTRACTION_PROGRESS_START) * done / len(batches)
-            await self._emit(
-                circular, CircularStatus.EXTRACTING,
-                f"Batch {batch.index + 1} (sections {', '.join(chunk.refs[0] for chunk in batch.chunks)}) found {found} obligations; "
-                f"{done}/{len(batches)} batches done",
-                round(progress, 3),
-            )
-
-        extraction = await self.extractor.extract(document, batches, on_batch_done)
-        if batches and len(extraction.failed_batches) == len(batches):
-            raise RuntimeError(f"All extraction batches failed: {extraction.failed_batches[0][1]}")
-        if extraction.failed_batches:
-            await self._emit(
-                circular, CircularStatus.EXTRACTING,
-                f"{len(extraction.failed_batches)} batch(es) failed: {', '.join(str(index + 1) for index, _ in extraction.failed_batches)}",
-                EXTRACTION_PROGRESS_END,
-            )
-
-        await self._enter(circular, CircularStatus.CONSOLIDATING, f"Consolidating {len(extraction.items)} extracted obligations", 0.52)
-        obligations = await self.consolidator.consolidate(circular.id, document, extraction.items)
-        await self.applicability.assess(obligations)
-        await obligation_repository.replace_for_circular(circular, obligations, clauses_by_ref)
-
-        verified = sum(1 for item in obligations if item.quote_verified)
-        applicable = sum(1 for item in obligations if item.applicable)
-        await circular_repository.set_status(circular, CircularStatus.EXTRACTED)
-        await self._export(circular)
-        message = f"{len(obligations)} obligations saved ({verified} citations verified, {applicable} applicable to the organisation)"
-        await self._audit(circular, "Extracted obligations", message)
-        await self._emit(circular, CircularStatus.EXTRACTED, message, 0.6)
+        """Reads, structures and extracts the circular with the extraction agent (a LangGraph graph)."""
+        await self.extraction_agent.run(circular)
 
     async def _run_gap_analysis(self, circular: Circular) -> None:
         await self._enter(

@@ -6,9 +6,11 @@ import { useApp } from '../context/AppContext'
 import { useCirculars } from '../hooks/useCirculars'
 import { downloadCsv } from '../utils/downloadCsv'
 
-// Officers and administrators can add regulations; only administrators can re-run or remove them.
+// Everyone can read the register. Officers can add regulations and jump to the review queue;
+// only administrators can re-run or remove them.
 export default function Circulars() {
-  const { openFinding, openUpload } = useApp()
+  const { role, openFinding, openUpload, regulationFocus } = useApp()
+  const isOfficer = role === 'officer'
   const circularsQuery = useCirculars()
   const circulars = circularsQuery.data || []
   const exportRegister = () => downloadCsv('aegis-regulations.csv', [
@@ -17,10 +19,10 @@ export default function Circulars() {
   ])
 
   return <>
-    <Topbar title="Regulations" subtitle="Regulatory publications and the obligations Aegis extracted from them." action={<><button className="secondary" onClick={exportRegister} disabled={!circulars.length}><Icon name="download" size={16}/> Export register</button><button className="primary" onClick={() => openUpload('regulation')}><Icon name="plus" size={16}/> Add regulation</button></>}/>
+    <Topbar title="Regulations" subtitle="Regulatory publications and the obligations Aegis extracted from them." action={<><button className="secondary" onClick={exportRegister} disabled={!circulars.length}><Icon name="download" size={16}/> Export register</button>{isOfficer && <button className="primary" onClick={() => openUpload('regulation')}><Icon name="plus" size={16}/> Add regulation</button>}</>}/>
     <div className="page-content">
       {circularsQuery.data
-        ? <RegulationBrowser circulars={circulars} onReview={openFinding} emptyHint="Add a regulation to start the analysis."/>
+        ? <RegulationBrowser circulars={circulars} initialId={regulationFocus?.id ?? null} onReview={isOfficer ? openFinding : undefined} emptyHint={isOfficer ? 'Add a regulation to start the analysis.' : 'No regulations have been added yet.'}/>
         : <LoadState queries={[circularsQuery]} label="Loading regulations…"/>}
     </div>
   </>

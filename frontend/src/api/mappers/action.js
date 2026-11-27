@@ -25,7 +25,7 @@ export function toAction(a) {
     action: a.description,
     actionType: a.action_type,
     findingCodes: a.obligation_codes,
-    owner: a.owner?.name || 'Unassigned',
+    owner: a.owner?.name || 'Owner being assigned',
     ownerId: a.owner_id,
     severity: capitalize(a.priority),
     due: isoLabel(a.due_date),

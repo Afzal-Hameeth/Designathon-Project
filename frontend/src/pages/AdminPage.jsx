@@ -3,19 +3,20 @@ import Icon from '../components/Icon'
 import Badge from '../components/Badge'
 import Topbar from '../components/Topbar'
 import Setting from '../components/Setting'
+import Portal from '../components/Portal'
 import LoadState from '../components/LoadState'
 import { statusTone } from '../api/mappers/circular'
 import { useApp } from '../context/AppContext'
 import { useCirculars } from '../hooks/useCirculars'
 import { useReprocessCircular } from '../hooks/useReprocessCircular'
-import { useEscape, initialsOf } from '../utils/hooks'
-import { isEmail, nameFromEmail } from '../utils/validation'
+import { useInviteUser, useUpdateUser, useUsers } from '../hooks/useUsers'
+import { ROLES } from '../api/mappers/user'
+import { useEscape } from '../utils/hooks'
+import { isEmail } from '../utils/validation'
 
-const ROLES = ['Compliance Officer', 'Control Owner', 'Auditor', 'Administrator']
-
-function InviteModal({ existing, onClose, onInvite }) {
+function InviteModal({ existing, busy = false, onClose, onInvite }) {
   const [email, setEmail] = useState('')
-  const [role, setRole] = useState('Control Owner')
+  const [role, setRole] = useState(ROLES[0])
   const [error, setError] = useState('')
   useEscape(onClose)
   const submit = e => {
@@ -25,15 +26,15 @@ function InviteModal({ existing, onClose, onInvite }) {
     if (existing.includes(address)) { setError('This person already has access.'); return }
     onInvite(address, role)
   }
-  return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><form className="modal" onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="Invite user">
-    <div className="modal-head"><div><h2>Invite user</h2><p>Assign role-based access to the compliance workspace.</p></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
+  return <Portal><div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><form className="modal" onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="Add user">
+    <div className="modal-head"><div><h2>Add user</h2><p>They sign in with this email and the role decides what they can change.</p></div><button type="button" className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
     <label htmlFor="invite-email">Work email</label>
     <div className="form-input"><Icon name="mail" size={15}/><input id="invite-email" autoFocus value={email} onChange={e => { setEmail(e.target.value); setError('') }} placeholder="name@company.com"/></div>
     {error && <div className="field-error" role="alert"><Icon name="alert" size={13}/> {error}</div>}
     <label htmlFor="invite-role">Access role</label>
     <select id="invite-role" value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(r => <option key={r}>{r}</option>)}</select>
-    <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={!email.trim()}><Icon name="send" size={15}/> Send invite</button></div>
-  </form></div>
+    <div className="modal-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button type="submit" className="primary" disabled={!email.trim() || busy}><Icon name="send" size={15}/> Add user</button></div>
+  </form></div></Portal>
 }
 
 // Which of the three pipeline steps a circular has finished.
@@ -79,32 +80,31 @@ function Ingestion() {
 }
 
 function Users() {
-  const { users, setUsers, addAudit, notify } = useApp()
+  const { user: me, notify } = useApp()
+  const usersQuery = useUsers()
+  const inviteUser = useInviteUser()
+  const updateUser = useUpdateUser()
+  const users = usersQuery.data || []
   const [invite, setInvite] = useState(false)
 
-  const changeRole = (user, role) => {
-    setUsers(all => all.map(u => u.email === user.email ? { ...u, role } : u))
-    addAudit('Changed user role', user.name, `${user.role} → ${role}`)
-    notify(`${user.name} is now ${role}.`)
-  }
-  const toggle = user => {
-    const status = user.status === 'Active' ? 'Suspended' : 'Active'
-    setUsers(all => all.map(u => u.email === user.email ? { ...u, status } : u))
-    addAudit(status === 'Suspended' ? 'Suspended user access' : 'Restored user access', user.name, user.email)
-    notify(status === 'Suspended' ? `${user.name}’s access was suspended.` : `${user.name}’s access was restored.`)
-  }
-  const send = (email, role) => {
-    const name = nameFromEmail(email)
-    setUsers(v => [...v, { name, email, role, status: 'Active', initials: initialsOf(name), last: 'Invited' }])
-    setInvite(false)
-    addAudit('Invited user', name, `${email} · ${role}`)
-    notify(`Invitation sent to ${email}.`)
-  }
+  // The server records each change in the audit trail.
+  const changeRole = (user, role) => updateUser.mutate({ id: user.id, role }, {
+    onSuccess: () => notify(`${user.name} is now ${role}.`),
+    onError: error => notify(error.message, 'error'),
+  })
+  const toggle = user => updateUser.mutate({ id: user.id, active: !user.active }, {
+    onSuccess: () => notify(user.active ? `${user.name}’s access was suspended.` : `${user.name}’s access was restored.`),
+    onError: error => notify(error.message, 'error'),
+  })
+  const send = (email, role) => inviteUser.mutate({ email, role }, {
+    onSuccess: () => { setInvite(false); notify(`${email} can now sign in as ${role}.`) },
+    onError: error => notify(error.message, 'error'),
+  })
 
-  return <><Topbar title="Users & roles" subtitle="Manage access and role-based permissions." action={<button className="primary" onClick={() => setInvite(true)}><Icon name="userPlus" size={15}/> Invite user</button>}/><div className="page-content">
-    <div className="access-banner"><Icon name="shield" size={22}/><div><b>Role-based access control</b><p>Permissions are enforced by role. Administrators can manage users; officers approve findings; owners update assigned actions; auditors have read-only access.</p></div></div>
-    <div className="table-panel"><div className="table-head user-table"><span>USER</span><span>ROLE</span><span>STATUS</span><span>LAST ACTIVE</span><span></span></div>{users.map(u => <div className="table-row user-table" key={u.email}><div className="owner"><span className="avatar">{u.initials}</span><span><b>{u.name}</b><small>{u.email}</small></span></div><select value={u.role} onChange={e => changeRole(u, e.target.value)} aria-label={`Role for ${u.name}`}>{ROLES.map(r => <option key={r}>{r}</option>)}</select><Badge tone={u.status === 'Active' ? 'success' : 'neutral'}>{u.status}</Badge><span>{u.last}</span><button className="icon-button small" onClick={() => toggle(u)} title={u.status === 'Active' ? 'Suspend access' : 'Restore access'} aria-label={u.status === 'Active' ? `Suspend ${u.name}` : `Restore ${u.name}`}><Icon name={u.status === 'Active' ? 'ban' : 'circleCheck'}/></button></div>)}</div>
-  </div>{invite && <InviteModal existing={users.map(u => u.email)} onClose={() => setInvite(false)} onInvite={send}/>}</>
+  return <><Topbar title="Users & roles" subtitle="Manage access and role-based permissions." action={<button className="primary" onClick={() => setInvite(true)}><Icon name="userPlus" size={15}/> Add user</button>}/><div className="page-content">
+    <div className="access-banner"><Icon name="shield" size={22}/><div><b>Role-based access control</b><p>Permissions are enforced by role. Administrators manage users and knowledge sources; compliance officers approve findings and track every action, which the AI assigns to a responsible owner.</p></div></div>
+    {usersQuery.data ? <div className="table-panel"><div className="table-head user-table"><span>USER</span><span>ROLE</span><span>STATUS</span><span>LAST ACTIVE</span><span></span></div>{users.map(u => <div className="table-row user-table" key={u.id}><div className="owner"><span className="avatar">{u.initials}</span><span><b>{u.name}</b><small>{u.email}</small></span></div><select value={u.role} disabled={u.id === me.id || updateUser.isPending} onChange={e => changeRole(u, e.target.value)} aria-label={`Role for ${u.name}`}>{ROLES.map(r => <option key={r}>{r}</option>)}</select><Badge tone={u.active ? 'success' : 'neutral'}>{u.status}</Badge><span>{u.last}</span><button className="icon-button small" disabled={u.id === me.id || updateUser.isPending} onClick={() => toggle(u)} title={u.id === me.id ? 'You cannot suspend your own access' : u.active ? 'Suspend access' : 'Restore access'} aria-label={u.active ? `Suspend ${u.name}` : `Restore ${u.name}`}><Icon name={u.active ? 'ban' : 'circleCheck'}/></button></div>)}</div> : <LoadState queries={[usersQuery]} label="Loading users…"/>}
+  </div>{invite && <InviteModal existing={users.map(u => u.email.toLowerCase())} busy={inviteUser.isPending} onClose={() => setInvite(false)} onInvite={send}/>}</>
 }
 
 function SystemSettings() {

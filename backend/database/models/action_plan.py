@@ -20,7 +20,6 @@ class ActionPlan(Model):
     summary = fields.TextField()
     open_gap_codes = fields.JSONField(default=list)
     model = fields.CharField(max_length=64)
-    prompt_version = fields.CharField(max_length=32)
     validation_notes = fields.JSONField(default=list)
     review_status = fields.CharEnumField(ReviewStatus, default=ReviewStatus.PENDING, max_length=20)
     generated_at = fields.DatetimeField()

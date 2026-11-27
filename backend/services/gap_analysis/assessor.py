@@ -89,6 +89,15 @@ def _keep_known(ids: list[str], known: set[str], kind: str, notes: list[str]) ->
     return kept
 
 
+def _evidence_owners(evidence: ObligationEvidence, cited_ids: list[str]) -> list[str]:
+    """Owners linked by OWNED_BY to the cited nodes, or to any retrieved node when nothing cited has one."""
+    owners = evidence.ids("Owner")
+    edges = [edge for node in evidence.nodes for edge in node.relationships
+             if edge["type"] == "OWNED_BY" and edge["to"] in owners]
+    cited = [edge["to"] for node_id in cited_ids for edge in edges if edge["from"] == node_id]
+    return list(dict.fromkeys(cited or [edge["to"] for edge in edges]))[:2]
+
+
 def confidence_score(label: str, checked: list[dict]) -> float:
     base = CONFIDENCE_BASE.get(label, CONFIDENCE_BASE["low"])
     verified_share = sum(1 for entry in checked if entry["verified"]) / len(checked) if checked else 0.0
@@ -126,6 +135,15 @@ def validate(verdict: GapVerdict, item: AssessmentInput) -> AssessmentOutcome:
         severity = "medium"
         notes.append("Raised severity from low to medium: the obligation is not fully covered")
 
+    section_ids = _keep_known(verdict.supporting_section_ids, evidence.ids("PolicySection"), "section", notes)
+    control_ids = _keep_known(verdict.supporting_control_ids, evidence.ids("Control"), "control", notes)
+    system_ids = _keep_known(verdict.affected_system_ids, evidence.ids("System"), "system", notes)
+    owner_ids = _keep_known(verdict.owner_ids, evidence.ids("Owner"), "owner", notes)
+    if not owner_ids:
+        owner_ids = _evidence_owners(evidence, control_ids + system_ids + section_ids)
+        if owner_ids:
+            notes.append("Owners taken from the cited evidence: " + ", ".join(owner_ids))
+
     return AssessmentOutcome(
         input=item,
         coverage=coverage,
@@ -134,10 +152,10 @@ def validate(verdict: GapVerdict, item: AssessmentInput) -> AssessmentOutcome:
         plain_summary=verdict.plain_summary,
         evidence=checked,
         missing_requirements=verdict.missing_requirements,
-        section_ids=_keep_known(verdict.supporting_section_ids, evidence.ids("PolicySection"), "section", notes),
-        control_ids=_keep_known(verdict.supporting_control_ids, evidence.ids("Control"), "control", notes),
-        system_ids=_keep_known(verdict.affected_system_ids, evidence.ids("System"), "system", notes),
-        owner_ids=_keep_known(verdict.owner_ids, evidence.ids("Owner"), "owner", notes),
+        section_ids=section_ids,
+        control_ids=control_ids,
+        system_ids=system_ids,
+        owner_ids=owner_ids,
         recommended_actions=verdict.recommended_actions,
         confidence=verdict.confidence,
         confidence_score=confidence_score(verdict.confidence, checked),

@@ -18,8 +18,9 @@ class AuditEventOut(BaseModel):
 
 
 class AuditEventIn(BaseModel):
-    actor: str = Field(min_length=1)
-    action: str = Field(min_length=1)
-    target: str = Field(min_length=1)
-    detail: str | None = None
+    """An entry recorded by the interface. The actor is taken from the session, never from the request."""
+
+    action: str = Field(min_length=1, max_length=120)
+    target: str = Field(min_length=1, max_length=300)
+    detail: str | None = Field(None, max_length=2000)
     circular_id: int | None = None

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from '../config'
+import { session } from './session'
 
 export class ApiError extends Error {
   constructor(status, message, body = null) {
@@ -34,8 +35,19 @@ async function readBody(response) {
   return response.text()
 }
 
+// Adds the sign-in token. A 401 on a request that carried one means the session ended.
+function authorize(headers) {
+  if (session.token) headers.Authorization = `Bearer ${session.token}`
+  return Boolean(session.token)
+}
+
+function checkSession(status, hadToken) {
+  if (status === 401 && hadToken) session.rejected()
+}
+
 async function send(method, path, { params, json, form } = {}) {
   const init = { method, headers: {} }
+  const hadToken = authorize(init.headers)
   if (form) init.body = form
   else if (json !== undefined) {
     init.headers['Content-Type'] = 'application/json'
@@ -49,7 +61,10 @@ async function send(method, path, { params, json, form } = {}) {
     throw new ApiError(0, UNREACHABLE)
   }
   const body = await readBody(response)
-  if (!response.ok) throw new ApiError(response.status, messageFrom(body, response.status), body)
+  if (!response.ok) {
+    checkSession(response.status, hadToken)
+    throw new ApiError(response.status, messageFrom(body, response.status), body)
+  }
   return { status: response.status, body }
 }
 
@@ -70,12 +85,15 @@ export const api = {
   upload: (path, form, params) => send('POST', path, { form, params }),
   async download(path, fallbackName) {
     let response
+    const headers = {}
+    const hadToken = authorize(headers)
     try {
-      response = await fetch(buildUrl(path))
+      response = await fetch(buildUrl(path), { headers })
     } catch {
       throw new ApiError(0, UNREACHABLE)
     }
     if (!response.ok) {
+      checkSession(response.status, hadToken)
       const body = await readBody(response)
       throw new ApiError(response.status, messageFrom(body, response.status), body)
     }

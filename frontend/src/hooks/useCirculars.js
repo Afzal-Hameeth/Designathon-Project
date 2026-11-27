@@ -7,8 +7,9 @@ import { FINISHED_STAGES, toCircular } from '../api/mappers/circular'
 const POLL_WHILE_PROCESSING_MS = 4000
 
 // Every uploaded circular, newest first. Polls while any of them is still being processed.
-export function useCirculars() {
+export function useCirculars({ enabled = true } = {}) {
   return useQuery({
+    enabled,
     queryKey: queryKeys.circulars,
     queryFn: () => api.get(endpoints.circulars()),
     select: list => list.map(toCircular),

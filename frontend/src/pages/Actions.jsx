@@ -15,7 +15,7 @@ const TONE = { open: 'info', in_progress: 'warning', submitted: 'info', done: 's
 const TILE_LABEL = { open: 'Assigned', in_progress: 'In progress', submitted: 'Awaiting verification', done: 'Closed' }
 
 export default function Actions() {
-  const { user, notify } = useApp()
+  const { notify } = useApp()
   const actionsQuery = useActions()
   const updateAction = useUpdateAction()
   const actions = actionsQuery.data || []
@@ -24,10 +24,13 @@ export default function Actions() {
   const count = stage => actions.filter(a => a.stage === stage).length
   const shown = actions.filter(a => (filter === 'All' || a.stage === filter) && `${a.title} ${a.action} ${a.owner} ${a.ref} ${a.regulator}`.toLowerCase().includes(query.toLowerCase()))
 
+  const canAdvance = item => item.stage in NEXT_LABEL
+  const buttonLabel = item => canAdvance(item) ? NEXT_LABEL[item.stage] : 'Action closed'
+
   const advance = item => {
     const next = ACTION_NEXT_STATUS[item.stage]
-    if (!next) return
-    updateAction.mutate({ code: item.ref, actor: user.name, status: next }, {
+    if (!next || !canAdvance(item)) return
+    updateAction.mutate({ code: item.ref, status: next }, {
       onSuccess: () => notify(`${item.ref} is now ${ACTION_STATUS_LABELS[next].toLowerCase()}.`),
       onError: error => notify(error.message, 'error'),
     })
@@ -47,7 +50,7 @@ export default function Actions() {
           <Badge tone={a.severity.toLowerCase()}>{a.severity}</Badge><span title={a.dueBasis}>{a.due}</span>
           <div className="owner"><span className="avatar">{initialsOf(a.owner)}</span><b>{a.owner}</b></div>
           <Badge tone={TONE[a.stage]}>{a.status}</Badge>
-          <button className="icon-button small" onClick={() => advance(a)} disabled={a.stage === 'done' || updateAction.isPending} title={a.stage === 'done' ? 'Action closed' : NEXT_LABEL[a.stage]} aria-label={a.stage === 'done' ? 'Action closed' : NEXT_LABEL[a.stage]}><Icon name={a.stage === 'submitted' ? 'fileCheck' : a.stage === 'done' ? 'circleCheck' : 'arrow'}/></button>
+          <button className="icon-button small" onClick={() => advance(a)} disabled={!canAdvance(a) || updateAction.isPending} title={buttonLabel(a)} aria-label={buttonLabel(a)}><Icon name={a.stage === 'submitted' ? 'fileCheck' : a.stage === 'done' ? 'circleCheck' : 'arrow'}/></button>
         </div>)}
         {!shown.length && <div className="empty"><span className="icon-box"><Icon name="search"/></span><b>{actions.length ? 'No matching actions' : 'No actions yet'}</b><p>{actions.length ? 'Try a different search or status filter.' : 'Approve a finding in the review queue to assign its action.'}</p></div>}
       </div> : <LoadState queries={[actionsQuery]} label="Loading actions…"/>}

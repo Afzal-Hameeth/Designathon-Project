@@ -26,7 +26,6 @@ async def replace_for_circular(
     inputs: list[AssessmentInput],
     outcomes: list[AssessmentOutcome],
     model: str,
-    prompt_version: str,
 ) -> None:
     assessed_at = datetime.now(timezone.utc)
     async with in_transaction():
@@ -69,7 +68,6 @@ async def replace_for_circular(
                 context_snapshot=outcome.input.context,
                 context_hash=outcome.input.context_hash,
                 model=model,
-                prompt_version=prompt_version,
                 assessed_at=assessed_at,
             )
             for outcome in outcomes

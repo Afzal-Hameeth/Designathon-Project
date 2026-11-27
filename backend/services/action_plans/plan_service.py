@@ -5,8 +5,7 @@ from datetime import date
 
 from config import settings
 from database.models import Circular, CircularStatus
-from prompts.action_plan import PROMPT_VERSION
-from repositories import action_plan_repository, gap_repository
+from repositories import action_plan_repository, gap_repository, owner_repository
 from services.action_plans.planner import ActionPlanner, DraftedPlan
 from services.gap_analysis.gap_service import circular_summary
 from utils.llm import GeminiLLM
@@ -22,6 +21,7 @@ class ActionPlanService:
     async def run(self, circular: Circular, emit: Emit, progress: float) -> DraftedPlan:
         gaps = await gap_repository.list_for_circular(circular.id)
         await emit(circular, CircularStatus.PLANNING, "Drafting actions for the open gaps", progress)
-        drafted = await self.planner.draft(circular, circular_summary(circular), gaps, date.today())
-        await action_plan_repository.replace_for_circular(circular, drafted, self.llm.model, PROMPT_VERSION)
+        owners = await owner_repository.list_owners()
+        drafted = await self.planner.draft(circular, circular_summary(circular), gaps, date.today(), owners)
+        await action_plan_repository.replace_for_circular(circular, drafted, self.llm.model)
         return drafted

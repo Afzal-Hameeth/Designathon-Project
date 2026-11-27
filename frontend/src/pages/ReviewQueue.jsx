@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Badge from '../components/Badge'
 import Topbar from '../components/Topbar'
@@ -10,10 +10,18 @@ import { useFindings } from '../hooks/useFindings'
 import { useOwners } from '../hooks/useOwners'
 import { useReviewFinding } from '../hooks/useReviewFinding'
 import { useUpdateAction } from '../hooks/useUpdateAction'
-import { downloadCsv } from '../utils/downloadCsv'
+import { useViewSource } from '../hooks/useViewSource'
 import { todayIso } from '../utils/dates'
 
 const STANCE_LABELS = { supports: 'Supports', partially_supports: 'Partly supports', contradicts: 'Contradicts', unrelated: 'Unrelated' }
+
+const COVERAGE_TONE = { Covered: 'ok', Partial: 'warn', Gap: 'bad' }
+const VERDICT = {
+  Covered: { icon: 'circleCheck', title: 'Already covered', text: 'Existing policy and controls meet this obligation.' },
+  Partial: { icon: 'alert', title: 'Partly covered', text: 'Some requirements are met; the rest need a change.' },
+  Gap: { icon: 'shieldAlert', title: 'Not covered', text: 'Nothing in the company covers this obligation yet.' },
+}
+const STEP_ICON = { ok: 'check', warn: 'alert', bad: 'close', active: 'badgeCheck' }
 
 function timeLeft(days) {
   if (days === null) return '—'
@@ -21,8 +29,48 @@ function timeLeft(days) {
   return `${days} days`
 }
 
+function ConfidenceRing({ value }) {
+  const radius = 23
+  const length = 2 * Math.PI * radius
+  const tone = value >= 80 ? 'high' : value >= 60 ? 'mid' : 'low'
+  return <div className={`rv-ring ${tone}`} title={`AI confidence ${value}%`}>
+    <div className="rv-ring-dial">
+      <svg viewBox="0 0 56 56" aria-hidden><circle className="track" cx="28" cy="28" r={radius}/><circle className="fill" cx="28" cy="28" r={radius} style={{ strokeDasharray: length, strokeDashoffset: length * (1 - value / 100) }}/></svg>
+      <b>{value}%</b>
+    </div>
+    <small>AI confidence</small>
+  </div>
+}
+
+// Where the finding stands, from the regulation's clause to the officer's decision. Each step opens its pane.
+function ReviewFlow({ finding, locked, onJump }) {
+  const rejected = finding.decision === 'Rejected'
+  const steps = [
+    { key: 'source', title: 'Regulation clause', main: finding.clause, note: finding.quoteVerified ? 'Quote verified in the source' : 'Check the quote', state: finding.quoteVerified ? 'ok' : 'warn' },
+    { key: 'mapping', title: 'Company mapping', main: VERDICT[finding.coverage]?.title || finding.coverage, note: finding.policy.split(' · ')[0], state: COVERAGE_TONE[finding.coverage] || 'warn' },
+    { key: 'action', title: 'Proposed action', main: finding.actionCode ? finding.owner : 'No action needed', note: finding.actionCode ? (finding.due ? `Due ${finding.due}` : 'Target date not set') : 'Existing controls suffice', state: 'ok' },
+    { key: 'decision', title: 'Officer sign-off', main: locked ? (rejected ? 'Rejected' : 'Approved') : 'Waiting for you', note: locked ? (finding.reviewedBy ? `by ${finding.reviewedBy}` : 'Decision recorded') : 'Approve, edit or reject', state: locked ? (rejected ? 'bad' : 'ok') : 'active' },
+  ]
+  return <ol className="rv-flow" aria-label="Review progress">
+    {steps.map((step, i) => <li key={step.key} className={`rv-step ${step.state}`}>
+      <button type="button" onClick={() => onJump(step.key)}>
+        <span className="rv-step-icon"><Icon name={STEP_ICON[step.state]} size={14}/></span>
+        <span className="rv-step-text"><small>Step {i + 1} · {step.title}</small><b title={step.main}>{step.main}</b><em title={step.note}>{step.note}</em></span>
+      </button>
+      {i < steps.length - 1 && <i className="rv-link" aria-hidden/>}
+    </li>)}
+  </ol>
+}
+
+function PaneHead({ number, title, label, children }) {
+  return <header className="rv-card-head"><span className="rv-num">{number}</span><div><b>{title}</b><small>{label}</small></div>{children}</header>
+}
+
+const Connector = () => <div className="rv-arrow" aria-hidden><span><Icon name="chevron" size={13}/></span></div>
+
 export default function ReviewQueue({ initialId = null }) {
-  const { user, notify } = useApp()
+  const { notify } = useApp()
+  const source = useViewSource()
   const findingsQuery = useFindings()
   const ownersQuery = useOwners()
   const review = useReviewFinding()
@@ -41,6 +89,18 @@ export default function ReviewQueue({ initialId = null }) {
   // Officer edits to the action and the policy wording, kept per finding until saved or decided.
   const [edits, setEdits] = useState({})
   const commentRef = useRef(null)
+  const panes = useRef({})
+  const flashTimer = useRef(null)
+  const [flash, setFlash] = useState(null)
+  useEffect(() => () => window.clearTimeout(flashTimer.current), [])
+  const jump = key => {
+    const target = key === 'decision' ? panes.current.action : panes.current[key]
+    target?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    if (key === 'decision' && !locked) commentRef.current?.focus({ preventScroll: true })
+    setFlash(key === 'decision' ? 'action' : key)
+    window.clearTimeout(flashTimer.current)
+    flashTimer.current = window.setTimeout(() => setFlash(null), 1200)
+  }
 
   const queries = [findingsQuery, ownersQuery]
   const list = (tab === 'pending' ? pending : reviewed)
@@ -68,7 +128,7 @@ export default function ReviewQueue({ initialId = null }) {
       return
     }
     const finding = current
-    review.mutate({ id: finding.id, actor: user.name, decision, comment: comment.trim() || null, ...changedFields() }, {
+    review.mutate({ id: finding.id, decision, comment: comment.trim() || null, ...changedFields() }, {
       onSuccess: () => {
         clearEdits(finding.id)
         notify(decision === 'approved'
@@ -87,7 +147,7 @@ export default function ReviewQueue({ initialId = null }) {
     const changes = changedFields()
     if (changes.actionText === undefined && changes.draftText === undefined) { notify('There are no edits to save.', 'info'); return }
     const finding = current
-    review.mutate({ id: finding.id, actor: user.name, comment: comment.trim() || null, ...changes }, {
+    review.mutate({ id: finding.id, comment: comment.trim() || null, ...changes }, {
       onSuccess: () => { clearEdits(finding.id); notify('Draft edits saved and recorded in the audit trail.') },
       onError: error => notify(error.message, 'error'),
     })
@@ -95,7 +155,7 @@ export default function ReviewQueue({ initialId = null }) {
 
   const updatePrimaryAction = (changes, message) => {
     if (!current.actionCode) { notify('This finding has no remediation action to update.', 'info'); return }
-    updateAction.mutate({ code: current.actionCode, actor: user.name, ...changes }, {
+    updateAction.mutate({ code: current.actionCode, ...changes }, {
       onSuccess: () => notify(message),
       onError: error => notify(error.message, 'error'),
     })
@@ -113,7 +173,7 @@ export default function ReviewQueue({ initialId = null }) {
   }
 
   const ownerOptions = current && !owners.some(o => o.name === current.owner)
-    ? [{ name: current.owner, role: 'Not in the company graph' }, ...owners]
+    ? [{ name: current.owner, role: current.ownerId ? 'Not an active responsible owner' : 'Chosen by the action planner' }, ...owners]
     : owners
 
   return <>
@@ -125,7 +185,7 @@ export default function ReviewQueue({ initialId = null }) {
           <button role="tab" aria-selected={tab === 'reviewed'} className={tab === 'reviewed' ? 'active' : ''} onClick={() => switchTab('reviewed')}>Reviewed <span>{reviewed.length}</span></button>
         </div>
         <div className="mini-search"><Icon name="search" size={15}/><input placeholder="Search findings" value={query} onChange={e => setQuery(e.target.value)} aria-label="Search findings"/></div>
-        {list.map(f => <button key={f.id} className={`review-card ${current?.id === f.id ? 'selected' : ''}`} onClick={() => select(f.id)}>
+        {list.map(f => <button key={f.id} className={`review-card cov-${COVERAGE_TONE[f.coverage] || 'warn'} ${current?.id === f.id ? 'selected' : ''}`} onClick={() => select(f.id)}>
           <div><Badge tone={f.severity.toLowerCase()}>{f.severity}</Badge><span className="confidence">{f.confidence}%</span></div>
           <b>{f.title}</b><small>{f.regulator} · {f.clause}</small>
           <div className="review-meta">
@@ -141,37 +201,49 @@ export default function ReviewQueue({ initialId = null }) {
         </div>}
       </div>
       {current ? <div className="review-detail" key={current.id}>
-        <div className="detail-title"><div><div><Badge tone={current.severity.toLowerCase()}>{current.severity}</Badge><Badge>{current.coverage}</Badge><Badge>{current.code}</Badge></div><h2>{current.title}</h2><p>{current.regulator} · {current.circular} · {current.clause}</p></div><span className="score"><b>{current.confidence}%</b><small>AI confidence</small></span></div>
-        <div className="three-pane">
-          <section>
-            <div className="section-label"><span>01</span> SOURCE OBLIGATION</div>
-            <div className="source-card"><div><span className={`reg-logo ${current.regulator.toLowerCase()}`}>{current.regulator.slice(0, 2)}</span><div><b title={current.circular}>{current.circular}</b><small>{current.clause}</small></div></div><blockquote>“{current.quote}”</blockquote><button className="text-btn" onClick={() => downloadCsv(`source-${current.code}.csv`, [['Regulation', 'Reference', 'Clause', 'Verbatim quote'], [current.circular, current.circularNo, current.clause, current.quote]])}><Icon name="external" size={14}/> Download source extract</button></div>
+        <div className="detail-title"><div><div><Badge tone={current.severity.toLowerCase()}>{current.severity}</Badge><Badge>{current.coverage}</Badge><Badge>{current.code}</Badge></div><h2>{current.title}</h2><p>{current.regulator} · {current.circular} · {current.clause}</p></div><ConfidenceRing value={current.confidence}/></div>
+        <ReviewFlow finding={current} locked={locked} onJump={jump}/>
+        <div className="three-pane rv-panes">
+          <section ref={el => { panes.current.source = el }} className={`rv-card ${flash === 'source' ? 'flash' : ''}`}>
+            <PaneHead number="01" title="What the regulation says" label="Source obligation"/>
+            <div className="source-card"><div><span className={`reg-logo ${current.regulator.toLowerCase()}`}>{current.regulator.slice(0, 2)}</span><div><b title={current.circular}>{current.circular}</b><small>{current.clause}</small></div></div><blockquote>“{current.quote}”</blockquote><button className="text-btn" disabled={source.isPending} onClick={() => source.view(current, { onError: error => notify(error.message, 'error') })}><Icon name="external" size={14}/> {source.isPending ? 'Opening source…' : 'View source extract'}</button></div>
+            <div className="rv-plain"><span><Icon name="sparkle" size={12}/> In plain words</span><p>{current.summary}</p></div>
             <div className="pane-facts">
               <div><small>Issuer</small><b title={current.issuer}>{current.issuer}</b></div>
               <div><small>Reference</small><b title={current.circularNo}>{current.circularNo}</b></div>
-              <div><small>Clause</small><b>{current.clause}</b></div>
-              <div><small>Severity</small><b>{current.severity}</b></div>
               <div><small>Due date</small><b>{current.due || '—'}</b></div>
-              <div><small>Time left</small><b>{timeLeft(current.days)}</b></div>
+              <div><small>Time left</small><b className={current.days !== null && current.days <= 7 ? 'rv-urgent' : ''}>{timeLeft(current.days)}</b></div>
             </div>
-            <h4>Plain-language summary</h4><p>{current.summary}</p>
             <div className="pane-foot"><span><Icon name={current.quoteVerified ? 'badgeCheck' : 'alert'} size={14}/> {current.quoteVerified ? 'Quote matched word for word in the original publication' : 'Quote could not be matched exactly; check the source'}</span></div>
           </section>
-          <section>
-            <div className="section-label"><span>02</span> INTERNAL MAPPING</div>
-            <div className="map-item"><span className="map-icon"><Icon name="book"/></span><div><small>POLICY SECTION</small><b>{current.policy}</b><p>{current.policyPath || 'No approved policy section covers this obligation'}</p></div><Badge tone={current.coverage === 'Covered' ? 'success' : 'warning'}>{current.coverage}</Badge></div>
-            <div className="map-line"/>
-            <div className="map-item"><span className="map-icon"><Icon name="shield"/></span><div><small>CONTROL</small><b>{current.control}</b><p>{current.controlStatus ? `Control status: ${current.controlStatus}` : 'A new control may be required'}</p></div></div>
-            <h4>Coverage</h4>
+          <Connector/>
+          <section ref={el => { panes.current.mapping = el }} className={`rv-card ${flash === 'mapping' ? 'flash' : ''}`}>
+            <PaneHead number="02" title="How the company is covered" label="Internal mapping"/>
+            <div className={`rv-verdict ${COVERAGE_TONE[current.coverage] || 'warn'}`}>
+              <span className="rv-verdict-icon"><Icon name={VERDICT[current.coverage]?.icon || 'alert'} size={16}/></span>
+              <div><b>{VERDICT[current.coverage]?.title || current.coverage}</b><small>{VERDICT[current.coverage]?.text}</small></div>
+            </div>
             <div className="coverage-track" aria-label={`Coverage: ${current.coverage}`}>{['Gap', 'Partial', 'Covered'].map(level => <span key={level} className={`${level.toLowerCase()} ${current.coverage === level ? 'on' : ''}`}>{level}</span>)}</div>
-            <h4>Impacted systems</h4><div className="tag-list">{current.systems.length ? current.systems.map(s => <Badge key={s}>{s}</Badge>) : <small>No systems identified</small>}</div>
-            <h4>AI rationale</h4><p>{current.rationale}</p>
-            {current.missing.length > 0 && <><h4>What is missing</h4><ul className="missing-list">{current.missing.map(m => <li key={m}>{m}</li>)}</ul></>}
-            {current.evidence.length > 0 && <><h4>Evidence checked</h4><ul className="evidence-list">{current.evidence.map((e, i) => <li key={`${e.node_id}-${i}`}><b>{e.node_id}</b> <Badge tone={e.stance === 'contradicts' ? 'critical' : e.stance === 'supports' ? 'success' : 'warning'}>{STANCE_LABELS[e.stance] || e.stance}</Badge><q>{e.value}</q></li>)}</ul></>}
+            <div className="rv-chain">
+              <div className="map-item"><span className="map-icon"><Icon name="book"/></span><div><small>POLICY SECTION</small><b>{current.policy}</b><p>{current.policyPath || 'No approved policy section covers this obligation'}</p></div></div>
+              <div className="map-line"/>
+              <div className="map-item"><span className="map-icon"><Icon name="shield"/></span><div><small>CONTROL</small><b>{current.control}</b><p>{current.controlStatus ? `Control status: ${current.controlStatus}` : 'A new control may be required'}</p></div></div>
+              <div className="map-line"/>
+              <div className="map-item"><span className="map-icon"><Icon name="cpu"/></span><div><small>SYSTEMS</small>{current.systems.length ? <div className="tag-list">{current.systems.map(s => <Badge key={s}>{s}</Badge>)}</div> : <b>No systems identified</b>}</div></div>
+            </div>
+            {current.missing.length > 0 && <><h4>What is missing</h4><ul className="rv-missing">{current.missing.map(m => <li key={m}><Icon name="close" size={11}/><span>{m}</span></li>)}</ul></>}
+            <details className="rv-more">
+              <summary>Why the AI decided this{current.evidence.length ? ` · ${current.evidence.length} evidence item${current.evidence.length === 1 ? '' : 's'}` : ''}<Icon name="down" size={13}/></summary>
+              <div>
+                <p>{current.rationale}</p>
+                {current.evidence.length > 0 && <ul className="evidence-list">{current.evidence.map((e, i) => <li key={`${e.node_id}-${i}`}><b>{e.node_id}</b> <Badge tone={e.stance === 'contradicts' ? 'critical' : e.stance === 'supports' ? 'success' : 'warning'}>{STANCE_LABELS[e.stance] || e.stance}</Badge><q>{e.value}</q></li>)}</ul>}
+              </div>
+            </details>
             <div className="pane-foot"><span>AI confidence</span><div className="confidence-bar"><i style={{ width: `${current.confidence}%` }}/></div><b>{current.confidence}%</b></div>
           </section>
-          <section>
-            <div className="section-label"><span>03</span> PROPOSED ACTION</div>
+          <Connector/>
+          <section ref={el => { panes.current.action = el }} className={`rv-card ${flash === 'action' ? 'flash' : ''}`}>
+            <PaneHead number="03" title="What needs to happen" label="Proposed action">{current.actionCode && <Badge>{current.actionCode}</Badge>}</PaneHead>
             <label htmlFor="owner-select">Responsible owner</label>
             <OwnerSelect id="owner-select" value={current.owner} options={ownerOptions} disabled={locked || busy || !current.actionCode} onChange={reassign}/>
             <label htmlFor="action-plan">Action plan</label>

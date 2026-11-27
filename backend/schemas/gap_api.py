@@ -40,7 +40,6 @@ class GapAssessmentOut(_ORMModel):
     validation_notes: list[str]
     context_hash: str
     model: str
-    prompt_version: str
     review_status: str
     reviewer_comment: str | None
     reviewed_by: str | None

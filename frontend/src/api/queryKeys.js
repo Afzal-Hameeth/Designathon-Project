@@ -9,6 +9,7 @@ export const queryKeys = {
   findings: ['findings'],
   actions: ['actions'],
   owners: ['owners'],
+  users: ['users'],
   audit: ['audit'],
   graphSummary: ['graph-summary'],
   assistantHistory: ['assistant-history'],

@@ -3,6 +3,7 @@ from fastapi.responses import FileResponse
 
 from database.models import Circular, Coverage
 from repositories import gap_repository
+from routers.auth_dependencies import current_user
 from routers.dependencies import get_circular_or_404, get_circular_service_dep
 from schemas.circular_api import CircularOut, SubmitCircularOut
 from schemas.gap_api import GapSummaryOut, ObligationGapOut
@@ -10,7 +11,7 @@ from services.circulars.circular_service import CircularBusyError, CircularServi
 from services.circulars.exporter import export_circular, export_path
 from services.gap_analysis.report import obligation_gaps
 
-router = APIRouter(prefix="/api/circulars", tags=["gap analysis"])
+router = APIRouter(prefix="/api/circulars", tags=["gap analysis"], dependencies=[Depends(current_user)])
 
 
 @router.get("/{circular_id}/gaps", response_model=list[ObligationGapOut])

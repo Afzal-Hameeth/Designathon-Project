@@ -1,14 +1,19 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
-from fastapi.responses import JSONResponse
+from pathlib import Path
 
-from database.models import Circular
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi.responses import FileResponse, JSONResponse
+
+from config import settings
+from database.models import Circular, UserAccount, UserRole
 from repositories import circular_repository, event_repository, obligation_repository
+from routers.auth_dependencies import current_user, require_roles
 from routers.dependencies import get_circular_or_404, get_circular_service_dep
 from schemas.circular_api import CircularOut, ClauseOut, EventOut, ObligationOut, SubmitCircularOut
 from services.circulars.circular_service import CircularBusyError, CircularService
 from services.circulars.report import circular_out, circulars_out
+from services.circulars.storage import safe_file_name
 
-router = APIRouter(prefix="/api/circulars", tags=["circulars"])
+router = APIRouter(prefix="/api/circulars", tags=["circulars"], dependencies=[Depends(current_user)])
 
 PDF_SIGNATURE = b"%PDF-"
 
@@ -26,16 +31,19 @@ def _submit_response(circular: Circular, duplicate: bool, status_code: int) -> J
 async def upload_circular(
     file: UploadFile = File(..., description="Circular PDF"),
     force: bool = Query(False, description="Re-process even if an identical file was uploaded before"),
-    actor: str | None = Form(None, description="Name of the person uploading, for the audit trail"),
+    user: UserAccount = Depends(current_user),
     service: CircularService = Depends(get_circular_service_dep),
 ):
-    data = await file.read()
+    limit = settings.max_upload_mb * 1024 * 1024
+    data = await file.read(limit + 1)
     if not data:
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
+    if len(data) > limit:
+        raise HTTPException(status_code=413, detail=f"The file is larger than {settings.max_upload_mb} MB")
     if not data.startswith(PDF_SIGNATURE):
         raise HTTPException(status_code=415, detail="Only PDF files are supported")
     try:
-        registration = await service.submit(data, file.filename or "circular.pdf", force, actor)
+        registration = await service.submit(data, safe_file_name(file.filename), force, user.name)
     except CircularBusyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
@@ -55,15 +63,23 @@ async def get_circular(circular: Circular = Depends(get_circular_or_404)):
 
 @router.delete("/{circular_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_circular(
+    admin: UserAccount = Depends(require_roles(UserRole.ADMINISTRATOR)),
     circular: Circular = Depends(get_circular_or_404),
-    actor: str = Query(..., min_length=1, description="Name of the person removing the circular"),
     service: CircularService = Depends(get_circular_service_dep),
 ):
     try:
-        await service.delete(circular, actor)
+        await service.delete(circular, admin.name)
     except CircularBusyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{circular_id}/source")
+async def view_source(circular: Circular = Depends(get_circular_or_404)):
+    path = Path(circular.file_path).resolve()
+    if not path.is_relative_to(settings.uploads_dir.resolve()) or not path.is_file():
+        raise HTTPException(status_code=404, detail="The original PDF for this regulation is no longer stored")
+    return FileResponse(path, media_type="application/pdf", filename=circular.file_name, content_disposition_type="inline")
 
 
 @router.get("/{circular_id}/clauses", response_model=list[ClauseOut])
