@@ -1,9 +1,12 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import Icon from './components/Icon'
 import Shell from './components/Shell'
 import Toast from './components/Toast'
 import UploadModal from './components/UploadModal'
 import Chat from './components/Chat'
+import BackgroundJobs from './components/BackgroundJobs'
+import CompletionToasts from './components/CompletionToasts'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Circulars from './pages/Circulars'
@@ -11,32 +14,55 @@ import ReviewQueue from './pages/ReviewQueue'
 import Actions from './pages/Actions'
 import Audit from './pages/Audit'
 import AdminSources from './pages/AdminSources'
+import AdminRegulations from './pages/AdminRegulations'
 import AdminPage from './pages/AdminPage'
 import { AppContext } from './context/AppContext'
-import { seedFindings, seedActions, seedJobs, seedUsers, defaultSettings, auditSeed, adminDocs, circulars as seedCirculars } from './data/seed'
-import { demoTodayLabel } from './utils/dates'
+import { useFindings } from './hooks/useFindings'
+import { useFinishedAnalyses } from './hooks/useFinishedAnalyses'
+import { useLogAudit } from './hooks/useLogAudit'
+import { useRegulatorFeed } from './hooks/useRegulatorFeed'
+import { fetchCurrentUser } from './hooks/useLogin'
+import { useSettings } from './hooks/useSettings'
+import { useKnowledgeSources } from './hooks/useKnowledgeSources'
+import { session } from './api/session'
+import { navByRole } from './data/seed'
 import { formatSize } from './utils/hooks'
 
+// The page each role lands on after signing in.
+const HOME = { officer: 'dashboard', admin: 'sources' }
+const SESSION_ENDED = 'Your session has ended. Sign in again to continue.'
+
 export default function App() {
-  const [role, setRole] = useState(null)
+  const queryClient = useQueryClient()
+  // The signed-in person, from the server. `booting` is true while a token kept from an earlier visit is checked.
+  const [user, setUser] = useState(null)
+  const [booting, setBooting] = useState(() => Boolean(session.restore()))
+  const [signInNotice, setSignInNotice] = useState('')
   const [page, setPage] = useState('dashboard')
-  const [findings, setFindings] = useState(seedFindings)
-  const [actions, setActions] = useState(seedActions)
-  const [circulars, setCirculars] = useState(seedCirculars)
-  const [audit, setAudit] = useState(auditSeed)
-  const [docs, setDocs] = useState(adminDocs)
-  const [jobs, setJobs] = useState(seedJobs)
-  const [users, setUsers] = useState(seedUsers)
-  const [settings, setSettings] = useState(defaultSettings)
-  const [upload, setUpload] = useState(false)
+  const [upload, setUpload] = useState(null) // null, 'source' or 'regulation'
   const [chat, setChat] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [unread, setUnread] = useState(true)
   const [focus, setFocus] = useState(null)
+  // The regulation to open when its Regulations page is shown, e.g. after its background analysis finished.
+  const [regulationFocus, setRegulationFocus] = useState(null)
+  // Uploaded regulations whose analysis is followed in the background: [{ id, name }].
+  const [analyses, setAnalyses] = useState([])
   const [toast, setToast] = useState(null)
   const autoCollapsed = useRef(false)
   const toastTimer = useRef(null)
-  const pending = useMemo(() => findings.filter(f => f.status === 'Pending review').length, [findings])
+
+  const { settings, setSettings } = useSettings()
+  const { docs, setDocs, jobs, setJobs } = useKnowledgeSources()
+  const { feed, markChecked } = useRegulatorFeed()
+  const logAudit = useLogAudit()
+
+  const role = user?.roleKey || null
+  const findings = useFindings({ enabled: role === 'officer' })
+  const forgetAnalyses = useCallback(ids => setAnalyses(all => all.filter(j => !ids.includes(j.id))), [])
+  const watching = useMemo(() => analyses.map(job => job.id), [analyses])
+  const { finished, dismiss: dismissFinished, clear: clearFinished } = useFinishedAnalyses(Boolean(role), watching, forgetAnalyses)
+  const pending = (findings.data || []).filter(f => f.status === 'Pending review').length
 
   const notify = useCallback((message, tone = 'success') => {
     window.clearTimeout(toastTimer.current)
@@ -52,73 +78,119 @@ export default function App() {
     else if (next !== 'review' && autoCollapsed.current) { setCollapsed(false); autoCollapsed.current = false }
     setPage(next)
   }
-  const navigate = next => { setFocus(null); go(next) }
+  const navigate = next => { setFocus(null); setRegulationFocus(null); go(next) }
   const openFinding = id => { setFocus({ id, n: Date.now() }); go('review') }
+  const trackAnalysis = job => setAnalyses(all => [...all.filter(j => j.id !== job.id), job])
+  const stopTracking = id => setAnalyses(all => all.filter(j => j.id !== id))
+  // Clicking the completion pop-up of a finished analysis opens that regulation on the Regulations page.
+  const openRegulation = id => {
+    dismissFinished(id)
+    stopTracking(id)
+    setFocus(null)
+    setRegulationFocus({ id, n: Date.now() })
+    go(role === 'admin' ? 'regulations' : 'circulars')
+  }
   const toggleSidebar = () => { autoCollapsed.current = false; setCollapsed(c => !c) }
-  const login = r => {
-    setRole(r)
+  // Everything cached belongs to the previous person (owners are only sent their own actions), so it is dropped.
+  const begin = useCallback(person => {
+    queryClient.clear()
+    setUser(person)
+    setSignInNotice('')
     setCollapsed(false)
     autoCollapsed.current = false
     setFocus(null)
+    setRegulationFocus(null)
+    setAnalyses([])
+    clearFinished()
     setChat(false)
-    setUpload(false)
-    setPage(r === 'admin' ? 'sources' : 'dashboard')
+    setUpload(null)
+    setPage(HOME[person.roleKey])
+  }, [queryClient, clearFinished])
+  const endSession = useCallback((notice = '') => {
+    session.clear()
+    queryClient.clear()
+    setUser(null)
+    setAnalyses([])
+    clearFinished()
+    setChat(false)
+    setUpload(null)
+    setToast(null)
+    setSignInNotice(notice)
+  }, [queryClient, clearFinished])
+  const logout = () => endSession()
+
+  // A token kept from an earlier visit signs the person straight back in; one the server rejects is dropped.
+  useEffect(() => {
+    if (!session.token) return undefined
+    let cancelled = false
+    fetchCurrentUser()
+      .then(person => { if (!cancelled) begin(person) })
+      .catch(() => session.clear())
+      .finally(() => { if (!cancelled) setBooting(false) })
+    return () => { cancelled = true }
+  }, [begin])
+
+  // The server answers 401 when a token has expired or the account was suspended while signed in.
+  useEffect(() => {
+    session.onUnauthorized(() => endSession(SESSION_ENDED))
+    return () => session.onUnauthorized(null)
+  }, [endSession])
+
+  // For changes the backend does not record itself (mocked admin features). Server-side changes
+  // such as reviews, action updates, uploads and deletes are audited by the backend.
+  const addAudit = (action, target, detail) => logAudit.mutate(
+    { action, target, detail },
+    { onError: error => notify(`The audit entry could not be saved: ${error.message}`, 'error') },
+  )
+
+  const addKnowledgeSource = (file, meta) => {
+    const doc = {
+      name: file.name, type: meta.type, size: formatSize(file.size), updated: 'Just now',
+      chunks: Math.min(220, Math.max(8, Math.round(file.size / 4000))), status: 'Needs review', owner: 'Compliance',
+    }
+    setDocs(d => [doc, ...d.filter(x => x.name !== doc.name)])
+    addAudit('Added knowledge source', doc.name, `${doc.type} · ${doc.chunks} sections detected`)
+    notify(`${doc.name} was added and is ready for review.`)
   }
-  const logout = () => { setRole(null); setChat(false); setUpload(false); setToast(null) }
 
-  const addAudit = (action, target, detail) => setAudit(rows => [
-    role === 'admin'
-      ? { time: 'Just now', person: 'Admin User', initials: 'AD', action, target, detail }
-      : { time: 'Just now', person: 'Priya Nair', initials: 'PN', action, target, detail },
-    ...rows,
-  ])
-
-  const createAction = f => setActions(list => [{
-    ref: `ACT-${String(f.id).padStart(4, '0')}`, findingId: f.id, action: f.action, owner: f.owner,
-    severity: f.severity, due: f.due, regulator: f.regulator, clause: f.clause, status: 'Assigned',
-  }, ...list.filter(a => a.findingId !== f.id)])
-
-  const handleUploaded = (file, meta) => {
-    if (role === 'admin') {
-      const doc = {
-        name: file.name, type: meta.type, size: formatSize(file.size), updated: 'Just now',
-        chunks: Math.min(220, Math.max(8, Math.round(file.size / 4000))), status: 'Needs review', owner: 'Compliance',
-      }
-      setDocs(d => [doc, ...d.filter(x => x.name !== doc.name)])
-      addAudit('Added knowledge source', doc.name, `${doc.type} · ${doc.chunks} sections detected`)
-      notify(`${doc.name} was added and is ready for review.`)
-      return
-    }
-    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
-    const circular = {
-      reg: meta.regulator, title, no: `UPLOAD-${String(circulars.length + 1).padStart(3, '0')}`, date: demoTodayLabel(),
-      obligations: 4 + (title.length % 5), gaps: 1 + (title.length % 3), status: 'Analysis complete',
-    }
-    setCirculars(c => [circular, ...c])
-    addAudit('Added regulation', title, `${meta.regulator} · ${circular.obligations} obligations extracted · ${circular.gaps} potential gaps`)
-    notify(`${title} was analyzed: ${circular.obligations} obligations found.`)
+  // Aegis does not crawl regulator websites yet: checking a site lists what it published,
+  // and the administrator downloads the PDF and adds it as a regulation.
+  const syncFeed = only => {
+    const sites = feed.filter(s => !only || s.reg === only)
+    const waiting = sites.reduce((sum, s) => sum + s.items.length, 0)
+    markChecked(only)
+    notify(waiting
+      ? `${waiting} publication${waiting === 1 ? '' : 's'} listed. Download the PDF from the regulator website and add it as a regulation to analyse it.`
+      : 'Regulator websites are already up to date.', waiting ? 'info' : 'success')
   }
 
   const context = {
-    role, findings, setFindings, actions, setActions, circulars, docs, setDocs, jobs, setJobs, users, setUsers,
-    settings, setSettings, audit, addAudit, createAction, notify, navigate, openFinding, unread, setUnread,
-    openUpload: () => setUpload(true),
+    role, user, notify, navigate, openFinding, unread, setUnread, trackAnalysis, regulationFocus,
+    docs, setDocs, jobs, setJobs, settings, setSettings, addAudit,
+    openUpload: mode => setUpload(mode === 'regulation' ? 'regulation' : 'source'),
+    feed, syncFeed,
   }
 
-  if (!role) return <Login onLogin={login}/>
+  if (booting) return null
+  if (!role) return <Login onLogin={begin} notice={signInNotice}/>
+  // Regulations, the audit trail and the assistant are open to everyone; the other pages depend on the role.
+  const view = navByRole[role].some(([id]) => id === page) ? page : HOME[role]
   return <AppContext.Provider value={context}>
-    <Shell role={role} page={page} setPage={navigate} onLogout={logout} pending={pending} openAssistant={() => setChat(true)} collapsed={collapsed} onToggle={toggleSidebar}>
-      {role === 'officer' && page === 'dashboard' && <Dashboard/>}
-      {role === 'officer' && page === 'circulars' && <Circulars/>}
-      {role === 'officer' && page === 'review' && <ReviewQueue key={focus?.n ?? 0} initialId={focus?.id ?? null}/>}
-      {role === 'officer' && page === 'actions' && <Actions/>}
-      {role === 'officer' && page === 'audit' && <Audit/>}
-      {role === 'admin' && page === 'sources' && <AdminSources/>}
-      {role === 'admin' && page !== 'sources' && <AdminPage page={page}/>}
-      {role === 'officer' && <button className={`chat-fab ${page === 'review' ? 'above-bar' : ''}`} onClick={() => setChat(!chat)} aria-expanded={chat}><Icon name="sparkle"/><span>Ask Aegis</span></button>}
+    <Shell role={role} user={user} page={view} setPage={navigate} onLogout={logout} pending={pending} collapsed={collapsed} onToggle={toggleSidebar}>
+      {view === 'dashboard' && <Dashboard/>}
+      {view === 'circulars' && <Circulars key={regulationFocus?.n ?? 0}/>}
+      {view === 'review' && <ReviewQueue key={focus?.n ?? 0} initialId={focus?.id ?? null}/>}
+      {view === 'actions' && <Actions/>}
+      {view === 'audit' && <Audit/>}
+      {view === 'sources' && <AdminSources/>}
+      {view === 'regulations' && <AdminRegulations key={regulationFocus?.n ?? 0}/>}
+      {role === 'admin' && !['sources', 'regulations'].includes(view) && <AdminPage page={view}/>}
+      {role !== 'admin' && <button className={`chat-fab ${page === 'review' ? 'above-bar' : ''}`} onClick={() => setChat(!chat)} aria-expanded={chat}><Icon name="sparkle"/><span>Ask Aegis</span></button>}
       {chat && <Chat close={() => setChat(false)}/>}
-      {upload && <UploadModal admin={role === 'admin'} close={() => setUpload(false)} onDone={handleUploaded}/>}
+      <BackgroundJobs jobs={analyses} onDismiss={stopTracking} raised={view === 'review'}/>
+      {upload && <UploadModal mode={upload} close={() => setUpload(null)} onSourceAdded={addKnowledgeSource}/>}
     </Shell>
     <Toast toast={toast} onClose={() => setToast(null)}/>
+    <CompletionToasts items={finished} onOpen={openRegulation} onClose={dismissFinished} shifted={Boolean(toast)}/>
   </AppContext.Provider>
 }

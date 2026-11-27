@@ -1,30 +1,33 @@
-# Aegis – Compliance Copilot (frontend)
+# Aegis AI: frontend
 
-React 19 + Vite + Tailwind CSS v4 interface for the AI Regulatory Change & Compliance Copilot.
+React 19 + Vite + TanStack Query + Tailwind CSS 4 interface for the Aegis regulatory compliance copilot.
+See the [project README](../README.md) for the problem, architecture, security model and backend setup.
 
 ## Run
 
 ```bash
 npm install
-npm run dev      # http://localhost:5173
-npm run build
+copy .env.example .env   # VITE_API_BASE_URL=http://127.0.0.1:8000
+npm run dev              # http://localhost:5173
+npm run build            # production build (adds a Content-Security-Policy meta tag)
 npm run lint
+npm test                 # Vitest unit tests in tests/
 ```
 
-Sign in as **Compliance Officer** (`officer@aegis.ai`) or **System Administrator** (`admin@aegis.ai`).
-The app currently runs on mock data held in browser state; the FastAPI backend in `../backend` is not wired in yet.
+Sign in as **Compliance Officer** (`ananya.rao@arthveda.in`) or **System Administrator** (`admin@aegis.ai`) with the
+backend's `SEED_USER_PASSWORD`.
 
 ## Structure
 
 ```
 src/
-  main.jsx, App.jsx      entry point, app state and routing between pages
-  index.css              Tailwind import and all component styles
-  context/AppContext.js  shared state (findings, actions, audit, toasts, ...)
-  pages/                 Login, Dashboard, Circulars, ReviewQueue, Actions, Audit,
-                         AdminSources, AdminPage (ingestion, users, settings)
-  components/            Shell, Topbar, Icon, Badge, Metric, Setting, Toast,
-                         UploadModal, Chat
-  data/                  seed data and the mock policy knowledge base
-  utils/                 CSV export, date helpers, hooks
+  main.jsx, App.jsx    entry point, session, routing between pages, completion toasts
+  config.js            the only place the API base URL is read
+  api/                 HTTP client (bearer token, errors), endpoints, WebSocket, server-to-UI mappers
+  hooks/               one TanStack Query hook per backend operation
+  context/             shared app context
+  pages/               Login, Dashboard, Circulars, ReviewQueue, Actions, Audit, Admin pages
+  components/          Shell, Topbar, Chat assistant, upload flow, modals, toasts
+  utils/               dates, validation, CSV export, small hooks
+tests/                 Vitest unit tests (client, WebSocket, mappers, validation)
 ```

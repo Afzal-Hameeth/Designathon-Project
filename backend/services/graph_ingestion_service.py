@@ -1,15 +1,22 @@
 from collections import defaultdict
 
+from config import settings
 from database.neo4j_client import get_session
 from services import embedding_service
+from services.company_graph import sqlite_ingestion
+from services.graph_file_service import load_graph, load_schema
 from utils.embedding_model import get_embedding_model
 
 VECTOR_INDEXES = {
+    "Organization": "organization_vec",
     "PolicySection": "policy_section_vec",
     "Control": "control_vec",
     "System": "system_vec",
 }
-FULLTEXT_INDEX = "policy_section_text"
+FULLTEXT_INDEXES = {
+    "policy_section_text": ("PolicySection", ["title", "text"]),
+    "organization_text": ("Organization", ["name", "entity_types", "entity_aliases", "description"]),
+}
 
 
 class GraphValidationError(ValueError):
@@ -61,11 +68,18 @@ async def _create_constraints_and_indexes(session, labels: list[str]) -> None:
             f"CREATE CONSTRAINT {label.lower()}_id_unique IF NOT EXISTS "
             f"FOR (n:`{label}`) REQUIRE n.id IS UNIQUE",
         )
-    await _run(
-        session,
-        f"CREATE FULLTEXT INDEX {FULLTEXT_INDEX} IF NOT EXISTS "
-        "FOR (n:PolicySection) ON EACH [n.title, n.text]",
-    )
+    for index_name, (label, properties) in FULLTEXT_INDEXES.items():
+        existing = await session.run(
+            "SHOW FULLTEXT INDEXES YIELD name, properties WHERE name = $name RETURN properties", name=index_name
+        )
+        record = await existing.single()
+        if record is not None and list(record["properties"]) != properties:
+            await _run(session, f"DROP INDEX {index_name}")
+        fields = ", ".join(f"n.{prop}" for prop in properties)
+        await _run(
+            session,
+            f"CREATE FULLTEXT INDEX {index_name} IF NOT EXISTS FOR (n:`{label}`) ON EACH [{fields}]",
+        )
 
 
 async def _create_vector_indexes(session, dimensions: int) -> None:
@@ -101,7 +115,10 @@ async def _write_embeddings(session, graph: dict) -> int:
 
 
 async def ingest_graph(graph: dict, schema: dict, reset: bool = False, embed: bool = True) -> dict:
+    """Validates the graph, then writes it to Neo4j (NEO4J_FLAG true) or to SQLite (NEO4J_FLAG false)."""
     validate_graph(graph, schema)
+    if not settings.neo4j_flag:
+        return await sqlite_ingestion.ingest_graph(graph, reset=reset, embed=embed)
     labels_by_id = {node["id"]: node["label"] for node in graph["nodes"]}
 
     nodes_by_label: dict[str, list[dict]] = defaultdict(list)
@@ -148,6 +165,8 @@ async def ingest_graph(graph: dict, schema: dict, reset: bool = False, embed: bo
 
 
 async def get_graph_summary() -> dict:
+    if not settings.neo4j_flag:
+        return await sqlite_ingestion.get_graph_summary()
     async with get_session() as session:
         node_result = await session.run(
             "MATCH (n) UNWIND labels(n) AS label RETURN label, count(*) AS count ORDER BY label"
@@ -159,8 +178,20 @@ async def get_graph_summary() -> dict:
         relationships = {record["type"]: record["count"] async for record in rel_result}
 
     return {
+        "store": "neo4j",
         "nodes": nodes,
         "relationships": relationships,
         "total_nodes": sum(nodes.values()),
         "total_relationships": sum(relationships.values()),
     }
+
+
+async def ingest_if_empty() -> dict | None:
+    """Loads the extracted company graph when the active store has no nodes, so gap analysis always has evidence.
+
+    Returns the ingestion summary, or None when the store already had a graph or no extracted graph exists.
+    """
+    if (await get_graph_summary())["total_nodes"] or not settings.extracted_graph_path.exists():
+        return None
+    graph = load_graph(settings.extracted_graph_path)
+    return await ingest_graph(graph, load_schema(settings.graph_schema_path))

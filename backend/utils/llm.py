@@ -16,10 +16,23 @@ logger = logging.getLogger(__name__)
 SchemaT = TypeVar("SchemaT", bound=BaseModel)
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
+MAX_RETRY_WAIT_SECONDS = 60
 
 
 class LLMError(RuntimeError):
     pass
+
+
+def _suggested_retry_delay(exc: errors.APIError) -> float | None:
+    """Seconds from the RetryInfo detail Gemini attaches to quota errors (e.g. "52535s"), if present."""
+    details = (exc.details or {}).get("error", {}).get("details", []) if isinstance(exc.details, dict) else []
+    for detail in details:
+        if str(detail.get("@type", "")).endswith("RetryInfo"):
+            try:
+                return float(str(detail.get("retryDelay", "")).rstrip("s"))
+            except ValueError:
+                return None
+    return None
 
 
 class GeminiLLM:
@@ -27,7 +40,9 @@ class GeminiLLM:
         self.model = model
         self.temperature = temperature
         self.max_retries = max_retries
-        self._client = genai.Client(api_key=api_key) if api_key else None
+        self._client = (
+            genai.Client(api_key=api_key, http_options=types.HttpOptions(api_version="v1beta")) if api_key else None
+        )
 
     @property
     def available(self) -> bool:
@@ -78,9 +93,14 @@ class GeminiLLM:
             try:
                 return await self._client.aio.models.generate_content(model=self.model, contents=contents, config=config)
             except errors.APIError as exc:
+                suggested = _suggested_retry_delay(exc)
+                if suggested is not None and suggested > MAX_RETRY_WAIT_SECONDS:
+                    raise LLMError(
+                        f"Gemini quota exhausted for {self.model}; it resets in about {suggested / 3600:.1f} h ({exc.message})"
+                    ) from exc
                 if exc.code not in RETRYABLE_STATUS_CODES or attempt == self.max_retries:
                     raise LLMError(f"Gemini request failed ({exc.code}): {exc.message}") from exc
-                delay = 2 ** attempt
+                delay = max(2 ** attempt, suggested or 0)
                 logger.warning("Gemini returned %s, retrying in %ss (attempt %s/%s)", exc.code, delay, attempt + 1, self.max_retries)
                 await asyncio.sleep(delay)
         raise AssertionError("unreachable")

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
+import Logo, { Wordmark } from '../components/Logo'
+import { useLogin } from '../hooks/useLogin'
 import { useEscape } from '../utils/hooks'
+import { isEmail } from '../utils/validation'
 import './Login.css'
-
-const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
 
 // Unscaled size of the 3D scene, in px (see .lp-scene in Login.css).
 const SCENE_W = 640
@@ -87,8 +88,9 @@ function Stage() {
 }
 
 /* ─── Landing page ─────────────────────────────────────────────── */
-export default function Login({ onLogin }) {
-  const [open, setOpen] = useState(false)
+export default function Login({ onLogin, notice = '' }) {
+  // After a session ends the sign-in card opens by itself, with the reason.
+  const [open, setOpen] = useState(Boolean(notice))
   const pageRef = useRef(null)
 
   // Parallax: write pointer position to CSS variables so the scene tilts without re-rendering.
@@ -105,7 +107,7 @@ export default function Login({ onLogin }) {
     <div className="lp-floor"/>
 
     <header className="lp-top">
-      <div className="lp-brand"><div className="brand-mark"><Icon name="shield" size={19}/></div><span>Aegis</span></div>
+      <div className="lp-brand"><Logo size={36}/><span><Wordmark/></span></div>
       <span className="lp-status"><i/> Regulators synced</span>
     </header>
 
@@ -119,43 +121,56 @@ export default function Login({ onLogin }) {
       <Stage/>
     </main>
 
-    {open && <SignIn onClose={() => setOpen(false)} onLogin={onLogin}/>}
+    {open && <SignIn onClose={() => setOpen(false)} onLogin={onLogin} notice={notice}/>}
   </div>
 }
 
 /* ─── Sign in ──────────────────────────────────────────────────── */
-function SignIn({ onClose, onLogin }) {
-  const [email, setEmail] = useState('officer@aegis.ai')
-  const [password, setPassword] = useState('aegis-access')
+// Sample accounts for the shortcuts below; seeded accounts share the sample password (SEED_USER_PASSWORD on the server).
+const SAMPLE_PASSWORD = 'aegis-access'
+const SHORTCUTS = [
+  { label: 'Compliance Officer', email: 'ananya.rao@arthveda.in' },  { label: 'System Administrator', email: 'admin@aegis.ai' },
+]
+
+function SignIn({ onClose, onLogin, notice }) {
+  const [email, setEmail] = useState(SHORTCUTS[0].email)
+  const [password, setPassword] = useState(SAMPLE_PASSWORD)
   const [showPassword, setShowPassword] = useState(false)
+  const [remember, setRemember] = useState(true)
   const [resetSent, setResetSent] = useState(false)
   const [errors, setErrors] = useState({})
+  const login = useLogin()
   useEscape(onClose)
 
+  const signIn = (address, secret) => login.mutate({ email: address, password: secret, remember }, {
+    onSuccess: onLogin,
+    onError: error => setErrors({ form: error.message }),
+  })
   const submit = e => {
     e.preventDefault()
     const next = {}
-    if (!EMAIL_PATTERN.test(email.trim())) next.email = 'Enter a valid work email address.'
+    if (!isEmail(email)) next.email = 'Enter a valid work email address.'
     if (!password) next.password = 'Enter your password to continue.'
     setErrors(next)
     if (Object.keys(next).length) return
-    onLogin(email.toLowerCase().includes('admin') ? 'admin' : 'officer')
+    signIn(email, password)
   }
   const forgot = () => {
-    if (!EMAIL_PATTERN.test(email.trim())) { setErrors({ email: 'Enter your work email first, then request a reset link.' }); return }
+    if (!isEmail(email)) { setErrors({ email: 'Enter your work email first, then request a reset link.' }); return }
     setErrors({})
     setResetSent(true)
   }
-  const continueAs = (role, address) => { setEmail(address); onLogin(role) }
+  const continueAs = address => { setEmail(address); setPassword(SAMPLE_PASSWORD); setErrors({}); signIn(address, SAMPLE_PASSWORD) }
 
   return <div className="sg-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <form className="sg-card" onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="Sign in">
       <button type="button" className="sg-close" onClick={onClose} aria-label="Close"><Icon name="close" size={15}/></button>
 
-      <div className="sg-brand"><div className="brand-mark"><Icon name="shield" size={20}/></div><span>Aegis</span></div>
+      <div className="sg-brand"><Logo size={42}/><span><Wordmark/></span></div>
       <div className="sg-eyebrow">SECURE COMPLIANCE WORKSPACE</div>
       <h2>Welcome back</h2>
-      <p className="sg-sub">Sign in to review regulatory changes and manage compliance actions.</p>
+      <p className="sg-sub">Sign in with your work email to review regulatory changes and track the compliance actions assigned to owners.</p>
+      {notice && !errors.form && <div className="sg-error" role="status"><Icon name="alert" size={12}/> {notice}</div>}
 
       <label htmlFor="sg-email">Work email</label>
       <input id="sg-email" className={errors.email ? 'invalid' : ''} type="email" value={email} onChange={e => { setEmail(e.target.value); setErrors(x => ({ ...x, email: '' })); setResetSent(false) }} autoComplete="username" autoFocus aria-invalid={Boolean(errors.email)}/>
@@ -167,19 +182,21 @@ function SignIn({ onClose, onLogin }) {
         <button type="button" onClick={() => setShowPassword(s => !s)} aria-label={showPassword ? 'Hide password' : 'Show password'} title={showPassword ? 'Hide password' : 'Show password'}><Icon name={showPassword ? 'eyeOff' : 'eye'} size={16}/></button>
       </div>
       {errors.password && <div className="sg-error" role="alert"><Icon name="alert" size={12}/> {errors.password}</div>}
+      {errors.form && <div className="sg-error" role="alert"><Icon name="alert" size={12}/> {errors.form}</div>}
 
       <div className="sg-row">
-        <label className="sg-check"><input type="checkbox" defaultChecked/> Keep me signed in</label>
+        <label className="sg-check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/> Keep me signed in</label>
         <button type="button" className="sg-text" onClick={forgot} disabled={resetSent}>{resetSent ? 'Reset link sent' : 'Forgot password?'}</button>
       </div>
 
-      <button type="submit" className="sg-submit"><Icon name="lock" size={16}/> Sign in securely</button>
+      <button type="submit" className="sg-submit" disabled={login.isPending}><Icon name="lock" size={16}/> {login.isPending ? 'Signing in…' : 'Sign in securely'}</button>
 
       <div className="sg-switch">
         <span>Continue directly as</span>
-        <button type="button" onClick={() => continueAs('officer', 'officer@aegis.ai')}>Compliance Officer</button>
-        <i/>
-        <button type="button" onClick={() => continueAs('admin', 'admin@aegis.ai')}>System Administrator</button>
+        {SHORTCUTS.map((s, i) => <span key={s.email} className="sg-switch-item">
+          {i > 0 && <i/>}
+          <button type="button" onClick={() => continueAs(s.email)} disabled={login.isPending}>{s.label}</button>
+        </span>)}
       </div>
 
       <div className="sg-foot"><Icon name="shield" size={13}/> Protected by enterprise-grade encryption</div>

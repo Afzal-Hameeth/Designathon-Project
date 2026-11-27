@@ -2,9 +2,17 @@ import { useMemo, useRef, useState } from 'react'
 import Icon from './Icon'
 import { useApp } from '../context/AppContext'
 import { useOutsideClick } from '../utils/hooks'
+import { useFindings } from '../hooks/useFindings'
+import { useCirculars } from '../hooks/useCirculars'
+import { useAuditLog } from '../hooks/useAuditLog'
+
+const EMPTY = []
 
 export default function Topbar({ title, subtitle, action }) {
-  const { role, findings, circulars, docs, navigate, openFinding, unread, setUnread } = useApp()
+  const { role, docs, navigate, openFinding, unread, setUnread } = useApp()
+  const findings = useFindings({ enabled: role === 'officer' }).data || EMPTY
+  const circulars = useCirculars().data || EMPTY
+  const latest = useAuditLog({ limit: 1 }).data?.[0]
   const [searching, setSearching] = useState(false)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState(false)
@@ -31,21 +39,28 @@ export default function Topbar({ title, subtitle, action }) {
     const matchedCirculars = circulars
       .filter(c => `${c.title} ${c.reg} ${c.no}`.toLowerCase().includes(q))
       .slice(0, 3)
-      .map(c => ({ key: `circular-${c.no}`, icon: 'file', title: c.title, sub: `${c.reg} · ${c.no}`, run: () => navigate('circulars') }))
+      .map(c => ({ key: `circular-${c.id}`, icon: 'file', title: c.title, sub: `${c.reg} · ${c.no}`, run: () => navigate(role === 'admin' ? 'regulations' : 'circulars') }))
     return [...matchedFindings, ...matchedCirculars]
   }, [query, role, docs, findings, circulars, navigate, openFinding])
 
-  const urgent = findings.filter(f => f.status === 'Pending review' && f.days <= 30).length
+  const urgent = findings.filter(f => f.status === 'Pending review' && f.days !== null && f.days <= 30).length
   const needsReview = docs.filter(d => d.status === 'Needs review').length
+  const processing = circulars.filter(c => c.processing).length
+  const failed = circulars.filter(c => c.failed).length
+  const activity = latest
+    ? { icon: 'history', tone: 'success', title: `${latest.action}: ${latest.target}`, sub: `${latest.person} · ${latest.time}`, run: () => navigate(role === 'admin' ? 'regulations' : 'audit') }
+    : { icon: 'history', tone: 'success', title: 'No activity yet', sub: 'Audit trail', run: () => navigate(role === 'admin' ? 'regulations' : 'audit') }
   const notifications = role === 'admin'
     ? [
         { icon: 'alert', tone: '', title: needsReview ? `${needsReview} source${needsReview === 1 ? '' : 's'} need${needsReview === 1 ? 's' : ''} review` : 'All sources are indexed', sub: 'Knowledge sources', run: () => navigate('sources') },
-        { icon: 'check', tone: 'success', title: 'Ingestion jobs completed', sub: 'Today, 10:18', run: () => navigate('ingestion') },
+        { icon: failed ? 'alert' : 'check', tone: failed ? '' : 'success', title: processing ? `${processing} regulation${processing === 1 ? '' : 's'} processing` : failed ? `${failed} regulation${failed === 1 ? '' : 's'} failed to process` : 'All regulations analysed', sub: 'Ingestion activity', run: () => navigate('ingestion') },
       ]
-    : [
-        { icon: 'alert', tone: '', title: urgent ? `${urgent} finding${urgent === 1 ? '' : 's'} due within 30 days` : 'No urgent findings', sub: urgent ? 'Awaiting officer review' : 'You’re on track', run: () => navigate('review') },
-        { icon: 'check', tone: 'success', title: 'Policy graph synchronized', sub: '12 minutes ago', run: () => navigate('audit') },
-      ]
+    : role === 'officer'
+      ? [
+          { icon: 'alert', tone: '', title: urgent ? `${urgent} finding${urgent === 1 ? '' : 's'} due within 30 days` : 'No urgent findings', sub: urgent ? 'Awaiting officer review' : 'You’re on track', run: () => navigate('review') },
+          activity,
+        ]
+      : [activity]
 
   const openNotice = item => { setUnread(false); setNotices(false); item.run() }
   const pick = item => { closeSearch(); item.run() }
@@ -53,7 +68,7 @@ export default function Topbar({ title, subtitle, action }) {
   return <header className="topbar"><div><h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div><div className="top-actions">
     {searching && <div className="global-search" ref={searchRef}>
       <Icon name="search" size={15}/>
-      <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={role === 'admin' ? 'Search knowledge sources...' : 'Search findings and regulations...'} onKeyDown={e => {
+      <input autoFocus value={query} onChange={e => setQuery(e.target.value)} placeholder={role === 'admin' ? 'Search knowledge sources...' : role === 'officer' ? 'Search findings and regulations...' : 'Search regulations...'} onKeyDown={e => {
         if (e.key === 'Escape') closeSearch()
         if (e.key === 'Enter' && results[0]) pick(results[0])
       }}/>
