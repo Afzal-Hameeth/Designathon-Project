@@ -23,3 +23,5 @@ dist/
 
 .DS_Store
 Thumbs.db
+
+Embedding_model/
