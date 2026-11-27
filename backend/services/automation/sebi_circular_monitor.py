@@ -22,7 +22,7 @@ LISTING_URL = (
     "?doListing=yes&sid=1&ssid=7&smid=0"
 )
 DATE_CUTOFF = date(2026, 9, 1)
-POLL_INTERVAL_SECONDS = 300
+POLL_INTERVAL_SECONDS = 2 * 60 * 60
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 AUTOMATION_DIR = Path(__file__).resolve().parent
 DOCUMENTS_DIR = AUTOMATION_DIR / "docs"
