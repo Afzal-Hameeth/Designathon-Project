@@ -5,6 +5,9 @@ import Metric from '../components/Metric'
 import { useApp } from '../context/AppContext'
 import { downloadCsv } from '../utils/downloadCsv'
 
+// [system, open gaps, bar width %] — sorted by exposure.
+const SYSTEMS = [['Core Banking', 8, 82], ['Customer Portal', 6, 64], ['Data Lake', 5, 52], ['CRM', 4, 43]]
+
 function greeting() {
   const hour = new Date().getHours()
   if (hour < 12) return 'Good morning'
@@ -13,14 +16,15 @@ function greeting() {
 }
 
 export default function Dashboard() {
-  const { findings, navigate, openFinding } = useApp()
+  const { findings, circulars, navigate, openFinding } = useApp()
   const pendingList = findings.filter(f => f.status === 'Pending review')
+  const totalGaps = circulars.reduce((sum, c) => sum + c.gaps, 0)
   const dueSoon = pendingList.filter(f => f.days <= 30).length
   const upcoming = [...findings].filter(f => f.status === 'Pending review').sort((a, b) => a.days - b.days).slice(0, 3)
   return <>
     <Topbar title={`${greeting()}, Priya`} subtitle="Here’s what needs your attention today." action={<button className="secondary" onClick={() => downloadCsv('aegis-compliance-report.csv', [['Finding','Regulator','Clause','Severity','Confidence','Status'], ...findings.map(f => [f.title,f.regulator,f.clause,f.severity,f.confidence,f.status])])}><Icon name="download" size={16}/> Export report</button>}/>
     <div className="page-content">
-      <div className="notice"><span className="icon-box"><Icon name="sparkle"/></span><div><b>3 new regulatory updates analyzed</b><p>Aegis identified 11 potential gaps across RBI, SEBI, and IRDAI circulars.</p></div><button onClick={() => navigate('review')}>Review findings <Icon name="arrow" size={15}/></button></div>
+      <div className="notice"><span className="icon-box"><Icon name="sparkle"/></span><div><b>3 new regulatory updates analyzed</b><p>Aegis identified {totalGaps} potential gaps across RBI, SEBI, IRDAI, and MeitY publications.</p></div><button onClick={() => navigate('review')}>Review findings <Icon name="arrow" size={15}/></button></div>
       <div className="metrics">
         <Metric label="Open obligations" value="28" note="5 due this month" icon="file" tone="purple" onClick={() => navigate('circulars')}/>
         <Metric label="Pending review" value={String(pendingList.length)} note={`${dueSoon} due within 30 days`} icon="review" tone="amber" onClick={() => navigate('review')}/>
@@ -50,14 +54,15 @@ export default function Dashboard() {
             </div>
           </div>
         </section>
-        <section className="panel">
+        <section className="panel half">
           <div className="panel-head"><div><h2>Upcoming deadlines</h2><p>Next 30 days</p></div></div>
           <div className="deadlines">{upcoming.map(f => <button key={f.id} className="deadline-row" onClick={() => openFinding(f.id)}><span className={f.days < 15 ? 'urgent' : ''}><b>{f.days}</b><small>days</small></span><div><b>{f.title}</b><small>{f.regulator} · {f.due}</small></div></button>)}
           {!upcoming.length && <div className="empty"><span className="icon-box success"><Icon name="check"/></span><b>No upcoming deadlines</b><p>Nothing is waiting on review.</p></div>}</div>
         </section>
-        <section className="panel span-2">
+        <section className="panel half">
           <div className="panel-head"><div><h2>Most affected systems</h2><p>Systems with active regulatory gaps</p></div></div>
-          <div className="systems-bars">{[['Core Banking', 8, 82], ['Customer Portal', 6, 64], ['Data Lake', 5, 52], ['CRM', 4, 43]].map(([name, n, w]) => <div key={name}><span>{name}</span><div><i style={{width: `${w}%`}}/></div><b>{n}</b></div>)}</div>
+          <div className="systems-bars">{SYSTEMS.map(([name, n, w]) => <div key={name}><span>{name}</span><div><i style={{width: `${w}%`}}/></div><b>{n}</b></div>)}</div>
+          <div className="systems-foot"><span>Highest exposure</span><b>{SYSTEMS[0][0]} · {SYSTEMS[0][1]} gaps</b></div>
         </section>
       </div>
     </div>
