@@ -20,10 +20,13 @@ class CircularOut(_ORMModel):
     issue_date: date | None
     effective_date: date | None
     metadata: dict | None
+    plain_summary: dict | None
     status: str
     error: str | None
     created_at: datetime
     updated_at: datetime
+    obligation_count: int = 0
+    open_gap_count: int = 0
 
 
 class SubmitCircularOut(BaseModel):

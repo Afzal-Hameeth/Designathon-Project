@@ -23,6 +23,7 @@ class ActionItemOut(_ORMModel):
     control_ids: list[str]
     system_ids: list[str]
     acceptance_criteria: list[str]
+    policy_updates: list[dict] | None
     compliance_deadline: date | None
     due_date: date
     due_date_basis: str

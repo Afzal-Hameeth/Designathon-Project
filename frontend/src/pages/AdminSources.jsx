@@ -4,21 +4,20 @@ import Badge from '../components/Badge'
 import Topbar from '../components/Topbar'
 import { useApp } from '../context/AppContext'
 import { useEscape } from '../utils/hooks'
+import { useGraphSummary } from '../hooks/useGraphSummary'
+import { useSyncGraph } from '../hooks/useSyncGraph'
 
-function GraphModal({ onClose, onSynced }) {
-  const [syncing, setSyncing] = useState(false)
-  const timer = useRef(null)
+const count = (summary, label) => summary?.nodes?.[label] ?? 0
+
+function GraphModal({ summary, onClose, onSynced, onFailed }) {
+  const sync = useSyncGraph()
   useEscape(onClose)
-  useEffect(() => () => window.clearTimeout(timer.current), [])
-  const sync = () => {
-    setSyncing(true)
-    timer.current = window.setTimeout(() => { setSyncing(false); onSynced() }, 1200)
-  }
+  const run = () => sync.mutate(undefined, { onSuccess: onSynced, onError: onFailed })
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal graph-modal" role="dialog" aria-modal="true" aria-label="Organization knowledge graph">
-    <div className="modal-head"><div><h2>Organization knowledge graph</h2><p>Live mock topology · 1,284 relationships</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
+    <div className="modal-head"><div><h2>Organization knowledge graph</h2><p>Neo4j · {summary ? `${summary.total_nodes} nodes · ${summary.total_relationships} relationships` : 'Loading…'}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
     <div className="network-map"><span className="node center">Policies</span><span className="node n1">Controls</span><span className="node n2">Systems</span><span className="node n3">Owners</span><span className="node n4">Domains</span><i/><i/><i/><i/></div>
-    <div className="graph-legend"><Badge tone="info">318 sections</Badge><Badge tone="success">86 controls</Badge><Badge>53 systems</Badge></div>
-    <div className="modal-actions"><button className="secondary" onClick={onClose}>Close</button><button className="primary" onClick={sync} disabled={syncing}><Icon name="refresh" size={15}/> {syncing ? 'Synchronizing…' : 'Synchronize graph'}</button></div>
+    <div className="graph-legend"><Badge tone="info">{count(summary, 'Policy')} policies · {count(summary, 'PolicySection')} sections</Badge><Badge tone="success">{count(summary, 'Control')} controls</Badge><Badge>{count(summary, 'System')} systems</Badge><Badge>{count(summary, 'Owner')} owners</Badge></div>
+    <div className="modal-actions"><button className="secondary" onClick={onClose}>Close</button><button className="primary" onClick={run} disabled={sync.isPending}><Icon name="refresh" size={15}/> {sync.isPending ? 'Synchronizing…' : 'Synchronize graph'}</button></div>
   </div></div>
 }
 
@@ -41,6 +40,8 @@ function SourceModal({ doc, onClose, onRemove, onReindex }) {
 
 export default function AdminSources() {
   const { docs, setDocs, openUpload, notify, addAudit } = useApp()
+  const graphQuery = useGraphSummary()
+  const summary = graphQuery.data
   const [query, setQuery] = useState('')
   const [type, setType] = useState('All')
   const [selectedName, setSelectedName] = useState(null)
@@ -79,9 +80,13 @@ export default function AdminSources() {
         <section><span className="metric-icon purple"><Icon name="book"/></span><div><b>{docs.length}</b><small>Knowledge sources</small></div></section>
         <section><span className="metric-icon green"><Icon name="database"/></span><div><b>{sections}</b><small>Indexed sections</small></div></section>
         <section><span className="metric-icon amber"><Icon name="alert"/></span><div><b>{needsReview}</b><small>Needs review</small></div></section>
-        <section><span className="metric-icon purple"><Icon name="link"/></span><div><b>96%</b><small>Graph coverage</small></div></section>
+        <section><span className="metric-icon purple"><Icon name="link"/></span><div><b>{summary ? summary.total_relationships : '—'}</b><small>Graph relationships</small></div></section>
       </div>
-      <div className="admin-callout"><div className="graph-visual"><i/><i/><i/><i/><i/></div><div><Badge tone="info">KNOWLEDGE GRAPH</Badge><h2>Your organization model is healthy</h2><p>Policies, controls, systems, and owners are linked across 1,284 graph relationships. The vector index was last synchronized 12 minutes ago.</p></div><button className="secondary" onClick={() => setGraph(true)}><Icon name="network" size={16}/> View graph</button></div>
+      <div className="admin-callout"><div className="graph-visual"><i/><i/><i/><i/><i/></div><div><Badge tone="info">KNOWLEDGE GRAPH</Badge>
+        {graphQuery.isError
+          ? <><h2>The knowledge graph is unreachable</h2><p>{graphQuery.error.message}</p></>
+          : <><h2>{summary ? 'Your organization model is loaded' : 'Loading the organization model…'}</h2><p>{summary ? `${count(summary, 'Policy')} policies with ${count(summary, 'PolicySection')} sections, ${count(summary, 'Control')} controls, ${count(summary, 'System')} systems and ${count(summary, 'Owner')} owners are linked across ${summary.total_relationships} relationships in Neo4j.` : 'Reading node and relationship counts from Neo4j.'}</p></>}
+      </div><button className="secondary" onClick={() => setGraph(true)}><Icon name="network" size={16}/> View graph</button></div>
       <div className="toolbar"><div className="search-box"><Icon name="search" size={17}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search knowledge sources..."/></div><div className="select-button"><Icon name="filter" size={16}/><select value={type} onChange={e => setType(e.target.value)} aria-label="Filter by type"><option>All</option><option>Policy handbook</option><option>Control register</option><option>System inventory</option><option>Standard operating procedure</option></select></div><span className="result-count">{shown.length} source{shown.length === 1 ? '' : 's'}</span></div>
       <div className="table-panel">
         <div className="table-head sources"><span>DOCUMENT</span><span>OWNER</span><span>UPDATED</span><span>INDEX</span><span>STATUS</span><span></span></div>
@@ -89,7 +94,9 @@ export default function AdminSources() {
         {!shown.length && <div className="empty"><span className="icon-box"><Icon name="search"/></span><b>{docs.length ? 'No matching sources' : 'No knowledge sources'}</b><p>{docs.length ? 'Try a different search or type filter.' : 'Add a source to ground Aegis analysis.'}</p></div>}
       </div>
     </div>
-    {graph && <GraphModal onClose={() => setGraph(false)} onSynced={() => { setGraph(false); addAudit('Synchronized policy graph', 'Organization knowledge graph', 'Embeddings recomputed · 384 dimensions'); notify('Knowledge graph synchronized.') }}/>}
+    {graph && <GraphModal summary={summary} onClose={() => setGraph(false)}
+      onSynced={result => { setGraph(false); addAudit('Synchronized policy graph', 'Organization knowledge graph', `${result.total_nodes} nodes · ${result.total_relationships} relationships · embeddings recomputed`); notify('Knowledge graph synchronized.') }}
+      onFailed={error => notify(error.message, 'error')}/>}
     {selected && <SourceModal doc={selected} onClose={() => setSelectedName(null)} onRemove={() => remove(selected)} onReindex={() => reindex(selected)}/>}
   </>
 }

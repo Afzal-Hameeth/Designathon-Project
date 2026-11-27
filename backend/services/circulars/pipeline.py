@@ -7,7 +7,7 @@ from pathlib import Path
 
 from config import settings
 from database.models import Circular, CircularStatus
-from repositories import circular_repository, event_repository, obligation_repository
+from repositories import audit_repository, circular_repository, event_repository, obligation_repository
 from schemas.circular_api import EventOut
 from services.action_plans.plan_service import ActionPlanService
 from services.circulars.applicability import ApplicabilityMatcher
@@ -17,6 +17,7 @@ from services.circulars.exporter import export_circular
 from services.circulars.extractor import ObligationExtractor
 from services.circulars.layout import read_layout
 from services.circulars.structurer import DocumentStructurer
+from services.circulars.summariser import ChangeSummariser
 from services.gap_analysis.gap_service import GapAnalyser
 from utils.embedding_model import EmbeddingModel
 from utils.llm import GeminiLLM
@@ -40,6 +41,7 @@ class CircularPipeline:
         self.consolidator = ObligationConsolidator(embedder, settings.duplicate_similarity)
         self.applicability = ApplicabilityMatcher(llm, embedder, settings.applicability_vector_threshold)
         self.gap_analyser = GapAnalyser(llm, embedder)
+        self.summariser = ChangeSummariser(llm)
         self.action_plans = ActionPlanService(llm)
 
     async def _emit(self, circular: Circular, stage: CircularStatus, message: str, progress: float | None) -> None:
@@ -47,6 +49,10 @@ class CircularPipeline:
         logger.info("Circular %s [%s] %s", circular.id, stage.value, message)
         if self.publish:
             self.publish(circular.id, {"circular_id": circular.id, **EventOut.model_validate(event).model_dump(mode="json")})
+
+    async def _audit(self, circular: Circular, action: str, detail: str) -> None:
+        target = " · ".join(part for part in (circular.issuer, circular.circular_no or circular.file_name) if part)
+        await audit_repository.add(audit_repository.SYSTEM_ACTOR, action, target, detail, circular.id)
 
     async def _enter(self, circular: Circular, stage: CircularStatus, message: str, progress: float) -> None:
         await circular_repository.set_status(circular, stage)
@@ -85,6 +91,7 @@ class CircularPipeline:
         except Exception as error:
             logger.exception("Circular %s failed", circular.id)
             await circular_repository.set_status(circular, CircularStatus.FAILED, str(error))
+            await self._audit(circular, "Processing failed", str(error))
             await self._emit(circular, CircularStatus.FAILED, f"Processing failed: {error}", None)
 
     async def _run_all(self, circular: Circular) -> None:
@@ -141,11 +148,9 @@ class CircularPipeline:
         applicable = sum(1 for item in obligations if item.applicable)
         await circular_repository.set_status(circular, CircularStatus.EXTRACTED)
         await self._export(circular)
-        await self._emit(
-            circular, CircularStatus.EXTRACTED,
-            f"{len(obligations)} obligations saved ({verified} citations verified, {applicable} applicable to the organisation)",
-            0.6,
-        )
+        message = f"{len(obligations)} obligations saved ({verified} citations verified, {applicable} applicable to the organisation)"
+        await self._audit(circular, "Extracted obligations", message)
+        await self._emit(circular, CircularStatus.EXTRACTED, message, 0.6)
 
     async def _run_gap_analysis(self, circular: Circular) -> None:
         await self._enter(
@@ -154,14 +159,25 @@ class CircularPipeline:
         )
         summary = await self.gap_analyser.run(circular, self._emit)
         await circular_repository.set_status(circular, CircularStatus.ANALYSED)
-        await self._export(circular)
-        await self._emit(
-            circular, CircularStatus.ANALYSED,
+        message = (
             f"Gap analysis done for {summary['assessed']}/{summary['obligations']} obligations: {summary['covered']} covered, "
-            f"{summary['partially_covered']} partially covered, {summary['not_covered']} not covered",
-            0.9,
+            f"{summary['partially_covered']} partially covered, {summary['not_covered']} not covered"
         )
+        await self._audit(circular, "Completed gap analysis", message)
+        await self._emit(circular, CircularStatus.ANALYSED, message, 0.89)
+        await self._summarise(circular)
+        await self._export(circular)
         await self._run_action_plan(circular)
+
+    async def _summarise(self, circular: Circular) -> None:
+        """The change summary is informative only, so a failure is reported without failing the circular."""
+        try:
+            summary = await self.summariser.summarise(circular)
+        except Exception as error:
+            logger.exception("Change summary of circular %s failed", circular.id)
+            await self._emit(circular, CircularStatus.ANALYSED, f"Could not write the plain-language summary: {error}", 0.9)
+            return
+        await self._emit(circular, CircularStatus.ANALYSED, f"Plain-language summary written: {summary.headline}", 0.9)
 
     async def _run_action_plan(self, circular: Circular) -> None:
         await circular_repository.set_status(circular, CircularStatus.PLANNING)
@@ -177,4 +193,5 @@ class CircularPipeline:
             f"Action plan drafted: {len(drafted.items)} actions ({priorities}) closing {len(drafted.open_gap_codes)} open gaps"
             if drafted.items else drafted.summary
         )
+        await self._audit(circular, "Drafted action plan", message)
         await self._emit(circular, CircularStatus.PLANNED, message, 1.0)

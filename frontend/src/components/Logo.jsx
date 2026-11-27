@@ -6,7 +6,7 @@ import { useId } from 'react'
 //   mint check ribbon = obligations met,  sparkle = the AI copilot.
 // Keep in sync with public/favicon.svg (the browser tab icon).
 export default function Logo({ size = 34 }) {
-  const id = useId().replace(/:/g, '')
+  const id = useId().split(':').join('')
   const u = n => `url(#${id}${n})`
   return <svg className="app-logo" width={size} height={size} viewBox="0 0 64 64" fill="none" role="img" aria-label="Aegis">
     <defs>

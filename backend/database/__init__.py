@@ -3,6 +3,7 @@ import logging
 from tortoise import Tortoise
 
 from config import settings
+from database.schema_upgrade import add_missing_columns
 
 logger = logging.getLogger(__name__)
 
@@ -15,6 +16,7 @@ async def init_db():
         _enable_global_fallback=True,
     )
     await Tortoise.generate_schemas()
+    await add_missing_columns()
 
 
 async def close_db():

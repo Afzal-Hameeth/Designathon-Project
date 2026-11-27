@@ -9,6 +9,7 @@ from schemas.circular_extraction import Confidence
 CoverageLevel = Literal["covered", "partially_covered", "not_covered"]
 EvidenceStance = Literal["supports", "partially_supports", "contradicts"]
 EvidenceLabel = Literal["Policy", "PolicySection", "Control", "System", "Owner"]
+Severity = Literal["critical", "high", "medium", "low"]
 
 
 class EvidenceItem(BaseModel):
@@ -23,7 +24,12 @@ class EvidenceItem(BaseModel):
 class GapVerdict(BaseModel):
     obligation_code: str = Field(description="Code of the obligation being assessed, e.g. OBL-0002-014")
     coverage: CoverageLevel
+    severity: Severity = Field(description="Risk of leaving this gap open; low when the obligation is covered")
     rationale: str = Field(description="2-4 sentences explaining the verdict in terms of the evidence")
+    plain_summary: str = Field(
+        description="1-2 plain-language sentences for a non-specialist: what the regulation requires and what the "
+        "company has to change, or that it is already covered"
+    )
     evidence: list[EvidenceItem]
     missing_requirements: list[str] = Field(description="Parts of the obligation that the company evidence does not meet")
     supporting_section_ids: list[str] = Field(description="PolicySection ids that address the obligation")

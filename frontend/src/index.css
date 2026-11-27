@@ -492,3 +492,48 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 .up-field select, .up-field input { width: 100%; height: 37px; padding: 0 9px; border: 1px solid var(--line); border-radius: 7px; background: #fff; font-size: 10px; outline: 0; transition: border-color .15s, box-shadow .15s; }
 .up-field select:focus, .up-field input:focus { border-color: #8f82df; box-shadow: 0 0 0 3px #6856d920; }
 .up-field select:disabled, .up-field input:disabled { background: #f5f5f7; color: #8a8e98; cursor: not-allowed; }
+.up-note { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: #7b7f8a; font-size: 9px; }
+
+/* Loading and error states for backend data */
+.spinner { width: 18px; height: 18px; flex: 0 0 auto; border: 2px solid #ddd; border-top-color: var(--purple); border-radius: 50%; animation: spin .8s linear infinite; }
+.load-state { gap: 8px; padding: 36px 16px; }
+.load-state .secondary { margin-top: 6px; }
+
+/* Live processing progress in the upload dialog */
+.processing.live div.active span { font-weight: 700; color: var(--purple); }
+.processing .processing-bar { height: 5px; margin: 8px 0 6px; border-radius: 3px; background: #e7e5f2; overflow: hidden; display: block; }
+.processing .processing-bar span { display: block; height: 100%; background: var(--purple); transition: width .4s; }
+.processing-message { color: #6f7380; font-size: 8px; line-height: 1.5; }
+.processing-message.failed { color: #b54040; }
+
+/* Ask Aegis answers */
+.chat-answer { margin-top: 7px; }
+.chat-follow-up, .chat-note { margin-top: 7px; color: #5f6370; }
+.chat-note { color: #8a6d12; }
+.chat-error { display: flex; gap: 6px; align-items: flex-start; color: #b54040; }
+.citation q { margin-top: 3px; color: #5f6370; font-size: 8px; line-height: 1.45; font-style: italic; }
+
+/* Regulation summary and processing note in the regulation modal */
+.ov-summary { margin-bottom: 8px; font-size: 9px; line-height: 1.55; color: #4d5160; }
+.ov-summary h4 { margin: 9px 0 4px; font-size: 8px; letter-spacing: .05em; text-transform: uppercase; color: #9497a1; }
+.ov-summary ul { margin: 0; padding-left: 15px; }
+.ov-summary li + li { margin-top: 3px; }
+.ov-summary-head { display: flex; align-items: flex-start; gap: 7px; margin-bottom: 6px; color: var(--purple); }
+.ov-summary-head b { color: var(--ink); font-size: 11px; line-height: 1.4; }
+.ov-summary-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ov-impact { margin-top: 9px; padding: 8px 10px; border-radius: 7px; background: var(--purple-soft); }
+.ov-impact h4 { margin-top: 0; }
+.ov-summary.empty-summary { display: flex; align-items: center; gap: 7px; color: #8b8f99; }
+.ov-processing { display: flex; align-items: center; gap: 9px; margin-bottom: 8px; padding: 9px 12px; border-radius: 8px; background: var(--purple-soft); color: #5a4cb5; font-size: 9px; }
+.reg-body .detail-summary { grid-template-columns: repeat(4, 1fr); }
+.ob-note { margin-top: 8px; color: #8b8f99; font-size: 8px; }
+@media (max-width: 640px) { .ov-summary-grid { grid-template-columns: 1fr; } }
+
+/* Review queue evidence and action descriptions */
+.missing-list, .evidence-list { margin: 0; padding-left: 14px; font-size: 8px; line-height: 1.5; color: #5f6370; }
+.evidence-list { padding-left: 0; list-style: none; }
+.evidence-list li { margin-bottom: 6px; }
+.evidence-list q { display: block; margin-top: 3px; font-style: italic; }
+.evidence-list .badge { margin-left: 4px; }
+.draft-note { display: block; margin-top: 5px; color: #8b8f99; font-size: 8px; }
+.action-desc { margin-top: 4px; color: #6f7380; font-size: 8px; line-height: 1.5; }

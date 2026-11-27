@@ -38,6 +38,7 @@ async def replace_for_circular(circular: Circular, drafted: DraftedPlan, model: 
                 control_ids=item.control_ids,
                 system_ids=item.system_ids,
                 acceptance_criteria=item.acceptance_criteria,
+                policy_updates=item.policy_updates,
                 compliance_deadline=item.compliance_deadline,
                 due_date=item.due_date,
                 due_date_basis=item.due_date_basis,
@@ -47,6 +48,24 @@ async def replace_for_circular(circular: Circular, drafted: DraftedPlan, model: 
             for position, item in enumerate(drafted.items, start=1)
         ])
     return plan
+
+
+async def items_by_circular(circular_ids: list[int] | None = None) -> dict[int, list[ActionItem]]:
+    plans = ActionPlan.all() if circular_ids is None else ActionPlan.filter(circular_id__in=circular_ids)
+    circular_by_plan = dict(await plans.values_list("id", "circular_id"))
+    items: dict[int, list[ActionItem]] = {}
+    for item in await ActionItem.filter(plan_id__in=list(circular_by_plan)).order_by("plan_id", "position"):
+        items.setdefault(circular_by_plan[item.plan_id], []).append(item)
+    return items
+
+
+async def get_item(code: str) -> tuple[ActionItem, int] | None:
+    """The item with its circular id."""
+    item = await ActionItem.get_or_none(code=code)
+    if item is None:
+        return None
+    plan = await ActionPlan.get(id=item.plan_id)
+    return item, plan.circular_id
 
 
 async def get_for_circular(circular_id: int) -> tuple[ActionPlan | None, list[ActionItem]]:

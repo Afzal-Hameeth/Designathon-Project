@@ -25,7 +25,9 @@ class MatchOut(_ORMModel):
 
 class GapAssessmentOut(_ORMModel):
     coverage: str
+    severity: str | None
     rationale: str
+    plain_summary: str | None
     evidence: list[dict]
     missing_requirements: list[str]
     section_ids: list[str]
@@ -34,11 +36,17 @@ class GapAssessmentOut(_ORMModel):
     owner_ids: list[str]
     recommended_actions: list[str]
     confidence: str
+    confidence_score: float | None
     validation_notes: list[str]
     context_hash: str
     model: str
     prompt_version: str
     review_status: str
+    reviewer_comment: str | None
+    reviewed_by: str | None
+    reviewed_at: datetime | None
+    draft_text: str | None
+    action_text: str | None
     assessed_at: datetime
 
 

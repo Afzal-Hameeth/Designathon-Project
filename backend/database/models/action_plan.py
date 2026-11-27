@@ -9,6 +9,7 @@ from database.models.obligation import ReviewStatus
 class ActionStatus(str, Enum):
     OPEN = "open"
     IN_PROGRESS = "in_progress"
+    SUBMITTED = "submitted"
     DONE = "done"
     CANCELLED = "cancelled"
 
@@ -46,6 +47,7 @@ class ActionItem(Model):
     control_ids = fields.JSONField(default=list)
     system_ids = fields.JSONField(default=list)
     acceptance_criteria = fields.JSONField(default=list)
+    policy_updates = fields.JSONField(null=True)
     compliance_deadline = fields.DateField(null=True)
     due_date = fields.DateField()
     due_date_basis = fields.TextField()

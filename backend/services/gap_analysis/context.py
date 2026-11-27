@@ -6,7 +6,7 @@ hash changes exactly when the company data behind a verdict changes.
 
 import hashlib
 
-from services.gap_analysis.retriever import EvidenceNode
+from services.company_graph.nodes import EvidenceNode
 
 LABEL_ORDER = {"Policy": 0, "PolicySection": 1, "Control": 2, "System": 3, "Owner": 4}
 

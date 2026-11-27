@@ -14,10 +14,16 @@ from database import close_db, init_db
 from database.neo4j_client import close_driver
 from repositories import circular_repository
 from routers.action_plan_router import router as action_plan_router
+from routers.action_router import router as action_router
+from routers.assistant_router import router as assistant_router
+from routers.audit_router import router as audit_router
 from routers.circular_router import router as circular_router
 from routers.circular_ws_router import router as circular_ws_router
+from routers.finding_router import router as finding_router
 from routers.gap_router import router as gap_router
 from routers.graph_router import router as graph_router
+from routers.owner_router import router as owner_router
+from services.assistant.assistant_service import AssistantService
 from services.circulars.circular_service import CircularService
 from services.circulars.pipeline import CircularPipeline
 from services.progress_broker import ProgressBroker
@@ -56,6 +62,7 @@ async def lifespan(app: FastAPI):
     app.state.tasks = TaskRegistry()
     pipeline = CircularPipeline(app.state.llm, app.state.embedder, app.state.progress_broker.publish)
     app.state.circular_service = CircularService(pipeline, app.state.tasks)
+    app.state.assistant_service = AssistantService(app.state.llm, app.state.embedder)
     try:
         yield
     finally:
@@ -77,12 +84,18 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["Content-Disposition"],
 )
 
 app.include_router(graph_router)
 app.include_router(circular_router)
 app.include_router(gap_router)
 app.include_router(action_plan_router)
+app.include_router(finding_router)
+app.include_router(action_router)
+app.include_router(owner_router)
+app.include_router(audit_router)
+app.include_router(assistant_router)
 app.include_router(circular_ws_router)
 
 

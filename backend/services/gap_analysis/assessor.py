@@ -6,6 +6,9 @@ Validation:
 - every evidence item must name a retrieved node and one of its properties, and its value must match that
   property (verbatim or nearly verbatim quote for text, exact value for fields such as status or dates);
 - a `covered` verdict without any verified supporting evidence is downgraded to `partially_covered`.
+
+The numeric confidence score scales the LLM's confidence label by the share of its evidence that could be
+verified, so a confident verdict built on unverifiable quotes scores lower than one whose quotes all check out.
 """
 
 import asyncio
@@ -23,6 +26,8 @@ from utils.llm import GeminiLLM
 logger = logging.getLogger(__name__)
 
 MIN_QUOTE_WORDS = 3
+CONFIDENCE_BASE = {"high": 0.9, "medium": 0.7, "low": 0.5}
+UNVERIFIED_WEIGHT = 0.7
 
 
 @dataclass
@@ -37,7 +42,9 @@ class AssessmentInput:
 class AssessmentOutcome:
     input: AssessmentInput
     coverage: str
+    severity: str
     rationale: str
+    plain_summary: str
     evidence: list[dict]
     missing_requirements: list[str]
     section_ids: list[str]
@@ -46,6 +53,7 @@ class AssessmentOutcome:
     owner_ids: list[str]
     recommended_actions: list[str]
     confidence: str
+    confidence_score: float
     validation_notes: list[str] = field(default_factory=list)
 
 
@@ -81,6 +89,12 @@ def _keep_known(ids: list[str], known: set[str], kind: str, notes: list[str]) ->
     return kept
 
 
+def confidence_score(label: str, checked: list[dict]) -> float:
+    base = CONFIDENCE_BASE.get(label, CONFIDENCE_BASE["low"])
+    verified_share = sum(1 for entry in checked if entry["verified"]) / len(checked) if checked else 0.0
+    return round(base * (UNVERIFIED_WEIGHT + (1 - UNVERIFIED_WEIGHT) * verified_share), 2)
+
+
 def validate(verdict: GapVerdict, item: AssessmentInput) -> AssessmentOutcome:
     notes: list[str] = []
     evidence = item.evidence
@@ -105,10 +119,19 @@ def validate(verdict: GapVerdict, item: AssessmentInput) -> AssessmentOutcome:
         coverage = "partially_covered"
         notes.append("Downgraded from covered: no verified supporting evidence")
 
+    severity = verdict.severity
+    if coverage == "covered":
+        severity = "low"
+    elif severity == "low":
+        severity = "medium"
+        notes.append("Raised severity from low to medium: the obligation is not fully covered")
+
     return AssessmentOutcome(
         input=item,
         coverage=coverage,
+        severity=severity,
         rationale=verdict.rationale,
+        plain_summary=verdict.plain_summary,
         evidence=checked,
         missing_requirements=verdict.missing_requirements,
         section_ids=_keep_known(verdict.supporting_section_ids, evidence.ids("PolicySection"), "section", notes),
@@ -117,6 +140,7 @@ def validate(verdict: GapVerdict, item: AssessmentInput) -> AssessmentOutcome:
         owner_ids=_keep_known(verdict.owner_ids, evidence.ids("Owner"), "owner", notes),
         recommended_actions=verdict.recommended_actions,
         confidence=verdict.confidence,
+        confidence_score=confidence_score(verdict.confidence, checked),
         validation_notes=notes,
     )
 

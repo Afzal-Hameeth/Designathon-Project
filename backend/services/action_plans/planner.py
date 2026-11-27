@@ -5,6 +5,9 @@ applicability is unknown). One LLM call drafts the whole plan so related gaps ca
 validated: every action must close at least one open gap, ids must come from the retrieved evidence of the gaps it
 closes, owners must exist, and every open gap must be closed by some action. Problems are sent back once for a
 corrected plan; any gap still left uncovered gets an action built from its own recommended actions.
+
+Drafted policy updates are kept only for sections in the evidence of the gaps the action closes, and are stored
+next to the section text they were drafted from, so the reviewer sees the current and proposed wording together.
 """
 
 import logging
@@ -17,6 +20,7 @@ from prompts.gap_assessment import render_obligation
 from repositories.gap_repository import ObligationGap
 from schemas.action_plan import ActionItemDraft, ActionPlanDraft
 from services.action_plans.scheduler import due_date
+from services.text_match import normalise
 from utils.llm import GeminiLLM, LLMError
 
 logger = logging.getLogger(__name__)
@@ -44,6 +48,7 @@ class PlannedItem:
     due_date: date
     due_date_basis: str
     source: str
+    policy_updates: list[dict] = field(default_factory=list)
     validation_notes: list[str] = field(default_factory=list)
 
 
@@ -107,13 +112,15 @@ def _describe_match(match) -> str:
     if match.node_label == "Control":
         return (f"Control {match.node_id}: {snapshot.get('name')} (status {snapshot.get('status')}, "
                 f"last tested {snapshot.get('last_tested')}, frequency {snapshot.get('frequency')})")
+    if match.node_label == "PolicySection" and snapshot.get("text"):
+        return f"PolicySection {match.node_id}: {match.title}\n  Current text: {snapshot['text']}"
     return f"{match.node_label} {match.node_id}: {match.title}"
 
 
 def _render_gap(gap: ObligationGap) -> str:
     obligation, assessment = gap.obligation, gap.assessment
     lines = [
-        f"GAP {obligation.code} ({assessment.coverage.value})",
+        f"GAP {obligation.code} ({assessment.coverage.value}, severity {assessment.severity or 'unrated'})",
         render_obligation(
             obligation.code, obligation.clause_ref, obligation.text, obligation.citation, obligation.obligated_entity,
             obligation.timeframes, obligation.conditions, obligation.applicable,
@@ -126,6 +133,29 @@ def _render_gap(gap: ObligationGap) -> str:
     if assessment.owner_ids:
         lines.append("Owners named in the assessment: " + ", ".join(assessment.owner_ids))
     return "\n".join(lines)
+
+
+def _policy_updates(draft: ActionItemDraft, sections: dict, notes: list[str]) -> list[dict]:
+    updates: list[dict] = []
+    for update in draft.policy_updates:
+        section = sections.get(update.section_id.strip())
+        if section is None:
+            notes.append(f"Dropped the policy update for {update.section_id}: not in the gaps' evidence")
+            continue
+        current = section.snapshot.get("text") or ""
+        if normalise(update.proposed_text) == normalise(current):
+            notes.append(f"Dropped the policy update for {section.node_id}: the proposed text is unchanged")
+            continue
+        updates.append({
+            "section_id": section.node_id,
+            "policy_id": section.snapshot.get("policy_id"),
+            "section_no": section.snapshot.get("section_no"),
+            "title": section.title,
+            "current_text": current,
+            "proposed_text": update.proposed_text,
+            "change_note": update.change_note,
+        })
+    return updates
 
 
 class ActionPlanner:
@@ -232,6 +262,7 @@ class ActionPlanner:
             notes.append(f"Ignored compliance deadline {draft.compliance_deadline}: not a valid date after the issue date")
             deadline = None
         due, basis = self._schedule(draft.priority, deadline, circular, today)
+        sections = {m.node_id: m for code in codes for m in by_code[code].matches if m.node_label == "PolicySection"}
 
         return PlannedItem(
             title=draft.title,
@@ -249,6 +280,7 @@ class ActionPlanner:
             due_date=due,
             due_date_basis=basis,
             source="llm",
+            policy_updates=_policy_updates(draft, sections, notes),
             validation_notes=notes,
         )
 

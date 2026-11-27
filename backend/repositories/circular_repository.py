@@ -62,6 +62,11 @@ async def save_metadata(circular: Circular, metadata: CircularMetadata, page_cou
     await circular.save()
 
 
+async def save_plain_summary(circular: Circular, summary: dict) -> None:
+    circular.plain_summary = summary
+    await circular.save(update_fields=["plain_summary", "updated_at"])
+
+
 async def reset_results(circular: Circular) -> None:
     async with in_transaction():
         plan_ids = await ActionPlan.filter(circular_id=circular.id).values_list("id", flat=True)
@@ -75,6 +80,7 @@ async def reset_results(circular: Circular) -> None:
         await ProcessingEvent.filter(circular_id=circular.id).delete()
     circular.page_count = None
     circular.metadata = None
+    circular.plain_summary = None
     circular.status = CircularStatus.QUEUED
     circular.error = None
     await circular.save()

@@ -8,6 +8,15 @@ ActionType = Literal["policy_update", "control_design", "control_testing", "syst
 Priority = Literal["critical", "high", "medium", "low"]
 
 
+class PolicyUpdateDraft(BaseModel):
+    section_id: str = Field(description="Id of the PolicySection being amended, from the linked evidence")
+    proposed_text: str = Field(
+        description="The complete revised text of that section: the current text with the changes needed to meet the "
+        "missing requirements, keeping unaffected wording unchanged"
+    )
+    change_note: str = Field(description="One sentence saying what was changed and why")
+
+
 class ActionItemDraft(BaseModel):
     title: str = Field(description="Imperative title, at most 12 words")
     description: str = Field(description="What exactly must change and where, 2-4 sentences, keeping the regulatory numbers")
@@ -19,6 +28,9 @@ class ActionItemDraft(BaseModel):
     control_ids: list[str] = Field(description="Control ids to add, redesign or test")
     system_ids: list[str] = Field(description="System ids that must change")
     acceptance_criteria: list[str] = Field(description="Verifiable conditions that show the action is complete")
+    policy_updates: list[PolicyUpdateDraft] = Field(
+        description="Drafted amendments, one per policy section this action changes; empty when no policy text changes"
+    )
     compliance_deadline: str | None = Field(
         description="YYYY-MM-DD only when the circular explicitly states a date or period by which entities must comply "
         "with these obligations; otherwise null"

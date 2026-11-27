@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 
 from database.models import Circular
@@ -6,6 +6,7 @@ from repositories import circular_repository, event_repository, obligation_repos
 from routers.dependencies import get_circular_or_404, get_circular_service_dep
 from schemas.circular_api import CircularOut, ClauseOut, EventOut, ObligationOut, SubmitCircularOut
 from services.circulars.circular_service import CircularBusyError, CircularService
+from services.circulars.report import circular_out, circulars_out
 
 router = APIRouter(prefix="/api/circulars", tags=["circulars"])
 
@@ -25,6 +26,7 @@ def _submit_response(circular: Circular, duplicate: bool, status_code: int) -> J
 async def upload_circular(
     file: UploadFile = File(..., description="Circular PDF"),
     force: bool = Query(False, description="Re-process even if an identical file was uploaded before"),
+    actor: str | None = Form(None, description="Name of the person uploading, for the audit trail"),
     service: CircularService = Depends(get_circular_service_dep),
 ):
     data = await file.read()
@@ -33,7 +35,7 @@ async def upload_circular(
     if not data.startswith(PDF_SIGNATURE):
         raise HTTPException(status_code=415, detail="Only PDF files are supported")
     try:
-        registration = await service.submit(data, file.filename or "circular.pdf", force)
+        registration = await service.submit(data, file.filename or "circular.pdf", force, actor)
     except CircularBusyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
@@ -43,12 +45,25 @@ async def upload_circular(
 
 @router.get("", response_model=list[CircularOut])
 async def list_circulars():
-    return await circular_repository.list_all()
+    return await circulars_out(await circular_repository.list_all())
 
 
 @router.get("/{circular_id}", response_model=CircularOut)
 async def get_circular(circular: Circular = Depends(get_circular_or_404)):
-    return circular
+    return await circular_out(circular)
+
+
+@router.delete("/{circular_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_circular(
+    circular: Circular = Depends(get_circular_or_404),
+    actor: str = Query(..., min_length=1, description="Name of the person removing the circular"),
+    service: CircularService = Depends(get_circular_service_dep),
+):
+    try:
+        await service.delete(circular, actor)
+    except CircularBusyError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/{circular_id}/clauses", response_model=list[ClauseOut])

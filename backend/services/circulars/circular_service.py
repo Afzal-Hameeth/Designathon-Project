@@ -1,9 +1,11 @@
 """Application-facing operations on circulars: registering uploads and scheduling processing."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from database.models import Circular
-from repositories import circular_repository, gap_repository, obligation_repository
+from repositories import audit_repository, circular_repository, gap_repository, obligation_repository
+from services.circulars.exporter import export_path
 from services.circulars.pipeline import CircularPipeline
 from services.circulars.storage import compute_source_hash, save_source_file
 from services.task_registry import TaskRegistry
@@ -47,11 +49,28 @@ class CircularService:
         await circular_repository.reset_results(existing)
         return Registration(existing, duplicate=False)
 
-    async def submit(self, data: bytes, file_name: str, force: bool = False) -> Registration:
+    async def submit(self, data: bytes, file_name: str, force: bool = False, actor: str | None = None) -> Registration:
         registration = await self.register(data, file_name, force)
         if not registration.duplicate:
+            await audit_repository.add(
+                actor or audit_repository.SYSTEM_ACTOR, "Uploaded circular", file_name,
+                "Re-processing an identical file" if force else "Queued for obligation extraction and gap analysis",
+                registration.circular.id,
+            )
             self.tasks.start(registration.circular.id, self.pipeline.run(registration.circular.id))
         return registration
+
+    async def delete(self, circular: Circular, actor: str) -> None:
+        """Removes the circular, its results, its stored PDF and its JSON export. The audit trail is kept."""
+        if self.is_processing(circular.id):
+            raise CircularBusyError(f"Circular {circular.id} is being processed; wait for it to finish")
+        export = await export_path(circular)
+        target = " · ".join(part for part in (circular.issuer, circular.circular_no or circular.file_name) if part)
+        await circular_repository.reset_results(circular)
+        await circular.delete()
+        for path in (export, Path(circular.file_path)):
+            path.unlink(missing_ok=True)
+        await audit_repository.add(actor, "Removed circular", target, circular.subject or circular.file_name, circular.id)
 
     async def reprocess(self, circular: Circular) -> None:
         if self.is_processing(circular.id):

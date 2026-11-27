@@ -2,9 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Logo, { Wordmark } from '../components/Logo'
 import { useEscape } from '../utils/hooks'
+import { isEmail } from '../utils/validation'
 import './Login.css'
-
-const EMAIL_PATTERN = /^\S+@\S+\.\S+$/
 
 // Unscaled size of the 3D scene, in px (see .lp-scene in Login.css).
 const SCENE_W = 640
@@ -136,18 +135,19 @@ function SignIn({ onClose, onLogin }) {
   const submit = e => {
     e.preventDefault()
     const next = {}
-    if (!EMAIL_PATTERN.test(email.trim())) next.email = 'Enter a valid work email address.'
+    if (!isEmail(email)) next.email = 'Enter a valid work email address.'
     if (!password) next.password = 'Enter your password to continue.'
     setErrors(next)
     if (Object.keys(next).length) return
-    onLogin(email.toLowerCase().includes('admin') ? 'admin' : 'officer')
+    const address = email.trim().toLowerCase()
+    onLogin(address.includes('admin') ? 'admin' : 'officer', address)
   }
   const forgot = () => {
-    if (!EMAIL_PATTERN.test(email.trim())) { setErrors({ email: 'Enter your work email first, then request a reset link.' }); return }
+    if (!isEmail(email)) { setErrors({ email: 'Enter your work email first, then request a reset link.' }); return }
     setErrors({})
     setResetSent(true)
   }
-  const continueAs = (role, address) => { setEmail(address); onLogin(role) }
+  const continueAs = (role, address) => { setEmail(address); onLogin(role, address) }
 
   return <div className="sg-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <form className="sg-card" onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="Sign in">

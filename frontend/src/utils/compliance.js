@@ -1,5 +1,3 @@
-import { daysUntil } from './dates'
-
 // Where a finding stands:
 //   pending  - waiting for an officer decision
 //   open     - approved, and its action has not been verified closed yet
@@ -8,7 +6,7 @@ import { daysUntil } from './dates'
 export function findingState(finding, actions) {
   if (finding.status === 'Pending review') return 'pending'
   if (finding.status === 'Rejected') return 'rejected'
-  const action = actions.find(a => a.findingId === finding.id)
+  const action = actions.find(a => a.findingCodes.includes(finding.code))
   return action?.status === 'Verified closed' ? 'closed' : 'open'
 }
 
@@ -17,28 +15,20 @@ export function openGaps(findings, actions) {
   return findings.filter(f => f.coverage !== 'Covered' && ['pending', 'open'].includes(findingState(f, actions)))
 }
 
-// Obligations still open across every regulation. Covered obligations and rejected findings count as closed.
-export function obligationCounts(circulars, findings, actions) {
-  const byId = new Map(findings.map(f => [f.id, f]))
-  const counts = { open: 0, awaiting: 0 }
-  circulars.forEach(c => (c.items || []).forEach(item => {
-    const finding = item.findingId ? byId.get(item.findingId) : null
-    if (!finding) return
-    const state = findingState(finding, actions)
-    if (state === 'pending' || state === 'open') counts.open += 1
-    if (state === 'pending') counts.awaiting += 1
-  }))
-  return counts
+// Gaps still open across every regulation, and how many of them still wait for an officer decision.
+export function obligationCounts(findings, actions) {
+  const open = openGaps(findings, actions)
+  return { open: open.length, awaiting: open.filter(f => f.status === 'Pending review').length }
 }
 
 // Actions whose due date has passed and that are not yet verified closed.
 export function overdueActions(actions) {
-  return actions.filter(a => a.status !== 'Verified closed' && daysUntil(a.due) < 0)
+  return actions.filter(a => a.status !== 'Verified closed' && a.days !== null && a.days < 0)
 }
 
 export function severityCounts(findings) {
   const counts = { critical: 0, high: 0, medium: 0, low: 0 }
-  findings.forEach(f => { counts[f.severity.toLowerCase()] += 1 })
+  findings.forEach(f => { counts[f.severity.toLowerCase()] = (counts[f.severity.toLowerCase()] || 0) + 1 })
   return counts
 }
 

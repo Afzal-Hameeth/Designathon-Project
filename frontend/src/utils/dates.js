@@ -1,8 +1,10 @@
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const pad = n => String(n).padStart(2, '0')
 
-// The demo data is dated around this day, so deadlines count down from here.
-export const DEMO_TODAY = new Date(2025, 5, 6)
+function startOfToday() {
+  const now = new Date()
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate())
+}
 
 export function parseDue(text) {
   const [day, month, year] = text.split(' ')
@@ -20,8 +22,12 @@ export function fromIso(iso) {
 }
 
 export function daysUntil(text) {
-  return Math.round((parseDue(text) - DEMO_TODAY) / 86400000)
+  return Math.round((parseDue(text) - startOfToday()) / 86400000)
 }
 
-export const demoTodayIso = () => toIso(`${pad(DEMO_TODAY.getDate())} ${MONTHS[DEMO_TODAY.getMonth()]} ${DEMO_TODAY.getFullYear()}`)
-export const demoTodayLabel = () => fromIso(demoTodayIso())
+export function todayIso() {
+  const today = startOfToday()
+  return `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+}
+
+export const todayLabel = () => fromIso(todayIso())

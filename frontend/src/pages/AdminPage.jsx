@@ -3,8 +3,13 @@ import Icon from '../components/Icon'
 import Badge from '../components/Badge'
 import Topbar from '../components/Topbar'
 import Setting from '../components/Setting'
+import LoadState from '../components/LoadState'
+import { statusTone } from '../api/mappers/circular'
 import { useApp } from '../context/AppContext'
+import { useCirculars } from '../hooks/useCirculars'
+import { useReprocessCircular } from '../hooks/useReprocessCircular'
 import { useEscape, initialsOf } from '../utils/hooks'
+import { isEmail, nameFromEmail } from '../utils/validation'
 
 const ROLES = ['Compliance Officer', 'Control Owner', 'Auditor', 'Administrator']
 
@@ -16,7 +21,7 @@ function InviteModal({ existing, onClose, onInvite }) {
   const submit = e => {
     e.preventDefault()
     const address = email.trim().toLowerCase()
-    if (!/^\S+@\S+\.\S+$/.test(address)) { setError('Enter a valid work email address.'); return }
+    if (!isEmail(address)) { setError('Enter a valid work email address.'); return }
     if (existing.includes(address)) { setError('This person already has access.'); return }
     onInvite(address, role)
   }
@@ -31,23 +36,45 @@ function InviteModal({ existing, onClose, onInvite }) {
   </form></div>
 }
 
+// Which of the three pipeline steps a circular has finished.
+const EXTRACTED_STAGES = ['extracted', 'analysing', 'analysed', 'planning', 'planned']
+const ANALYSED_STAGES = ['analysed', 'planning', 'planned']
+
+function CircularJob({ circular, onRetry, retrying }) {
+  const tone = statusTone(circular)
+  return <div className="job-row">
+    <span className={`job-icon ${circular.failed ? 'warning' : 'success'}`}><Icon name={circular.failed ? 'alert' : circular.processing ? 'activity' : 'fileCheck'}/></span>
+    <div><b title={circular.title}>{circular.title}</b><small>{circular.added} · {circular.obligations} obligations · {circular.gaps} open gaps</small></div>
+    <div className="job-steps">
+      <span className={EXTRACTED_STAGES.includes(circular.stage) ? 'done' : ''}>Extract</span><i/>
+      <span className={ANALYSED_STAGES.includes(circular.stage) ? 'done' : ''}>Analyse</span><i/>
+      <span className={circular.stage === 'planned' ? 'done' : ''}>Plan</span>
+    </div>
+    <Badge tone={tone}>{circular.status}</Badge>
+    <button className="icon-button small" onClick={() => onRetry(circular)} disabled={!circular.failed || retrying} title={circular.failed ? 'Process again' : 'Nothing to retry'} aria-label={circular.failed ? `Process ${circular.title} again` : 'Nothing to retry'}><Icon name="rotate"/></button>
+  </div>
+}
+
 function Ingestion() {
-  const { jobs, setJobs, addAudit, notify } = useApp()
-  const done = jobs.filter(j => j.stage === 'Completed').length
-  const open = jobs.length - done
-  const sync = () => {
-    setJobs(j => [{ name: 'Manual index synchronization', time: 'Just now', stage: 'Completed', sections: 318 }, ...j])
-    addAudit('Started index synchronization', 'All knowledge sources', '318 sections re-embedded')
-    notify('Index synchronization completed.')
-  }
-  const retry = (index, job) => {
-    setJobs(values => values.map((v, n) => n === index ? { ...v, stage: 'Completed' } : v))
-    addAudit('Retried ingestion job', job.name, `${job.sections} sections indexed`)
-    notify(`${job.name} was indexed successfully.`)
-  }
-  return <><Topbar title="Ingestion activity" subtitle="Monitor document processing and indexing jobs." action={<button className="secondary" onClick={sync}><Icon name="refresh" size={15}/> Sync all</button>}/><div className="page-content">
-    <div className="admin-summary"><section><span className="metric-icon green"><Icon name="circleCheck"/></span><div><b>{22 + done}</b><small>Successful jobs</small></div></section><section><span className="metric-icon amber"><Icon name="alert"/></span><div><b>{open}</b><small>Needs review</small></div></section><section><span className="metric-icon purple"><Icon name="activity"/></span><div><b>318</b><small>Sections indexed</small></div></section><section><span className="metric-icon purple"><Icon name="clock"/></span><div><b>1m 48s</b><small>Average duration</small></div></section></div>
-    <section className="panel"><div className="panel-head"><div><h2>Processing history</h2><p>Document extraction, chunking, and embedding activity</p></div></div>{jobs.map((j, i) => <div className="job-row" key={`${j.name}-${i}`}><span className={`job-icon ${j.stage === 'Completed' ? 'success' : 'warning'}`}><Icon name={j.stage === 'Completed' ? 'fileCheck' : 'alert'}/></span><div><b>{j.name}</b><small>{j.time} · {j.sections} sections detected</small></div><div className="job-steps"><span className="done">Extract</span><i/><span className="done">Chunk</span><i/><span className={j.stage === 'Completed' ? 'done' : ''}>Index</span></div><Badge tone={j.stage === 'Completed' ? 'success' : 'warning'}>{j.stage}</Badge><button className="icon-button small" onClick={() => retry(i, j)} disabled={j.stage === 'Completed'} title={j.stage === 'Completed' ? 'Job completed' : 'Retry job'} aria-label={j.stage === 'Completed' ? 'Job completed' : `Retry ${j.name}`}><Icon name="rotate"/></button></div>)}</section>
+  const { jobs, notify } = useApp()
+  const circularsQuery = useCirculars()
+  const reprocess = useReprocessCircular()
+  const circulars = circularsQuery.data || []
+  const done = circulars.filter(c => c.stage === 'planned').length
+  const processing = circulars.filter(c => c.processing).length
+  const failed = circulars.filter(c => c.failed).length
+  const obligations = circulars.reduce((sum, c) => sum + c.obligations, 0)
+  const retry = circular => reprocess.mutate(circular.id, {
+    onSuccess: () => notify(`${circular.title} is being processed again.`, 'info'),
+    onError: error => notify(error.message, 'error'),
+  })
+  return <><Topbar title="Ingestion activity" subtitle="Monitor regulation processing and knowledge source indexing."/><div className="page-content">
+    <div className="admin-summary"><section><span className="metric-icon green"><Icon name="circleCheck"/></span><div><b>{done}</b><small>Regulations analysed</small></div></section><section><span className="metric-icon purple"><Icon name="activity"/></span><div><b>{processing}</b><small>Processing now</small></div></section><section><span className="metric-icon amber"><Icon name="alert"/></span><div><b>{failed}</b><small>Failed</small></div></section><section><span className="metric-icon purple"><Icon name="scan"/></span><div><b>{obligations}</b><small>Obligations extracted</small></div></section></div>
+    <section className="panel"><div className="panel-head"><div><h2>Regulation processing</h2><p>PDF reading, obligation extraction, gap analysis and action planning</p></div></div>
+      {circularsQuery.data ? circulars.map(c => <CircularJob key={c.id} circular={c} onRetry={retry} retrying={reprocess.isPending}/>) : <LoadState queries={[circularsQuery]} label="Loading processing history…"/>}
+      {circularsQuery.data && !circulars.length && <div className="empty"><b>No regulations yet</b><p>Uploaded regulations appear here while they are processed.</p></div>}
+    </section>
+    <section className="panel"><div className="panel-head"><div><h2>Knowledge source indexing</h2><p>Sample history · the company graph is loaded from files on the server</p></div></div>{jobs.map((j, i) => <div className="job-row" key={`${j.name}-${i}`}><span className={`job-icon ${j.stage === 'Completed' ? 'success' : 'warning'}`}><Icon name={j.stage === 'Completed' ? 'fileCheck' : 'alert'}/></span><div><b>{j.name}</b><small>{j.time} · {j.sections} sections detected</small></div><div className="job-steps"><span className="done">Extract</span><i/><span className="done">Chunk</span><i/><span className={j.stage === 'Completed' ? 'done' : ''}>Index</span></div><Badge tone={j.stage === 'Completed' ? 'success' : 'warning'}>{j.stage}</Badge><span/></div>)}</section>
   </div></>
 }
 
@@ -67,7 +94,7 @@ function Users() {
     notify(status === 'Suspended' ? `${user.name}’s access was suspended.` : `${user.name}’s access was restored.`)
   }
   const send = (email, role) => {
-    const name = email.split('@')[0].replace(/[._]+/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+    const name = nameFromEmail(email)
     setUsers(v => [...v, { name, email, role, status: 'Active', initials: initialsOf(name), last: 'Invited' }])
     setInvite(false)
     addAudit('Invited user', name, `${email} · ${role}`)

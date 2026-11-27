@@ -1,6 +1,6 @@
 """Prompt for judging how well the company's policies, controls and systems cover each obligation."""
 
-PROMPT_VERSION = "gap-assessment-v1"
+PROMPT_VERSION = "gap-assessment-v2"
 
 SYSTEM_INSTRUCTION = """\
 You are a compliance gap analyst for a regulated organisation. For each regulatory obligation you receive the \
@@ -29,7 +29,13 @@ required) and `partially_supports` when it meets only part of it.
 5. `recommended_actions` are concrete changes (amend a named policy section, add or redesign a control, test a \
 control, change a system), each tied to a missing requirement. Leave it empty when the obligation is covered.
 6. `owner_ids` are the owners linked to the policies, controls or systems that must act.
-7. Return exactly one verdict per obligation, with its obligation_code copied exactly.\
+7. `severity` rates the risk of leaving the gap open: critical for not-covered obligations with short regulatory \
+deadlines (hours or days), reporting to the regulator or client-money and data-breach exposure; high for other \
+not-covered obligations and for partial gaps in key controls; medium for other partial gaps; low for covered \
+obligations and documentation-only differences.
+8. `plain_summary` explains the obligation and the verdict to a non-specialist in 1-2 short sentences, without \
+codes or legal phrasing, keeping the key numbers and periods.
+9. Return exactly one verdict per obligation, with its obligation_code copied exactly.\
 """
 
 

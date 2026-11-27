@@ -1,22 +1,27 @@
 import Icon from '../components/Icon'
 import Topbar from '../components/Topbar'
 import RegulationBrowser from '../components/RegulationBrowser'
+import LoadState from '../components/LoadState'
 import { useApp } from '../context/AppContext'
-import { regulators } from '../data/seed'
+import { useCirculars } from '../hooks/useCirculars'
 import { downloadCsv } from '../utils/downloadCsv'
 
-// Officers and administrators can add regulations; only administrators can remove them.
+// Officers and administrators can add regulations; only administrators can re-run or remove them.
 export default function Circulars() {
-  const { circulars, openFinding, openUpload } = useApp()
+  const { openFinding, openUpload } = useApp()
+  const circularsQuery = useCirculars()
+  const circulars = circularsQuery.data || []
   const exportRegister = () => downloadCsv('aegis-regulations.csv', [
-    ['Regulation', 'Source', 'Reference', 'Type', 'Published', 'Added to Aegis', 'Obligations', 'Potential gaps', 'Status'],
-    ...circulars.map(c => [c.title, regulators[c.reg] || c.reg, c.no, c.type, c.date, c.added, c.obligations, c.gaps, c.status]),
+    ['Regulation', 'Issuer', 'Reference', 'Type', 'Published', 'Effective', 'Added to Aegis', 'Obligations', 'Open gaps', 'Status'],
+    ...circulars.map(c => [c.title, c.issuer, c.no, c.type, c.date, c.effective, c.added, c.obligations, c.gaps, c.status]),
   ])
 
   return <>
-    <Topbar title="Regulations" subtitle="Regulatory publications and the obligations Aegis extracted from them." action={<><button className="secondary" onClick={exportRegister}><Icon name="download" size={16}/> Export register</button><button className="primary" onClick={() => openUpload('regulation')}><Icon name="plus" size={16}/> Add regulation</button></>}/>
+    <Topbar title="Regulations" subtitle="Regulatory publications and the obligations Aegis extracted from them." action={<><button className="secondary" onClick={exportRegister} disabled={!circulars.length}><Icon name="download" size={16}/> Export register</button><button className="primary" onClick={() => openUpload('regulation')}><Icon name="plus" size={16}/> Add regulation</button></>}/>
     <div className="page-content">
-      <RegulationBrowser circulars={circulars} onReview={openFinding} emptyHint="Add a regulation to start the analysis."/>
+      {circularsQuery.data
+        ? <RegulationBrowser circulars={circulars} onReview={openFinding} emptyHint="Add a regulation to start the analysis."/>
+        : <LoadState queries={[circularsQuery]} label="Loading regulations…"/>}
     </div>
   </>
 }

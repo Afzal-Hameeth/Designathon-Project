@@ -42,6 +42,7 @@ class Circular(Model):
     issue_date = fields.DateField(null=True)
     effective_date = fields.DateField(null=True)
     metadata = fields.JSONField(null=True)
+    plain_summary = fields.JSONField(null=True)
 
     status = fields.CharEnumField(CircularStatus, default=CircularStatus.QUEUED, max_length=20)
     error = fields.TextField(null=True)

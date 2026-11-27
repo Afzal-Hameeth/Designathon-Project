@@ -1,10 +1,17 @@
 import { useState } from 'react'
 import Icon from './Icon'
 import Badge from './Badge'
+import RegulationSummary from './RegulationSummary'
+import LoadState from './LoadState'
 import { useApp } from '../context/AppContext'
-import { regulators } from '../data/seed'
+import { useCircularGaps } from '../hooks/useCircularGaps'
+import { useFindings } from '../hooks/useFindings'
+import { useActions } from '../hooks/useActions'
+import { useExportCircular } from '../hooks/useExportCircular'
+import { useRunGapAnalysis } from '../hooks/useRunGapAnalysis'
 import { downloadCsv } from '../utils/downloadCsv'
 import { useEscape, initialsOf } from '../utils/hooks'
+import { capitalize } from '../api/mappers/text'
 
 const STAGES = ['Assigned', 'In progress', 'Submitted for verification', 'Verified closed']
 const SEVERITIES = ['Critical', 'High', 'Medium', 'Low']
@@ -13,20 +20,30 @@ const SEVERITIES = ['Critical', 'High', 'Medium', 'Low']
 function trackFinding(finding, actions) {
   if (finding.status === 'Pending review') return { state: 'unassigned', step: 0 }
   if (finding.status === 'Rejected') return { state: 'rejected', step: 0 }
-  const action = actions.find(a => a.findingId === finding.id)
+  const action = actions.find(a => a.findingCodes.includes(finding.code))
   const stage = action ? action.status : 'Assigned'
   return { state: 'assigned', step: STAGES.indexOf(stage) + 1, stage, owner: action ? action.owner : finding.owner }
 }
 
-// One row per obligation in the document: flagged ones come from the review queue, the rest are already covered.
-function buildRows(circular, findings, actions) {
-  return (circular.items || []).map((item, index) => {
-    if (item.findingId) {
-      const finding = findings.find(f => f.id === item.findingId)
-      if (!finding) return null
-      return { key: `f${finding.id}`, clause: finding.clause, title: finding.title, severity: finding.severity, due: finding.due, finding, track: trackFinding(finding, actions) }
+function controlOf(obligation) {
+  const id = obligation.gap_assessment.control_ids[0]
+  const match = obligation.matches.find(m => m.node_id === id)
+  return id ? `${id} · ${match?.title || ''}` : 'Covered by existing policy'
+}
+
+// One row per applicable, assessed obligation: gaps come from the review queue, the rest are already covered.
+function buildRows(obligations, findings, actions) {
+  return obligations.map(obligation => {
+    const assessment = obligation.gap_assessment
+    if (obligation.applicable === false || !assessment) return null
+    const finding = findings.find(f => f.id === obligation.id)
+    if (assessment.coverage === 'covered' || !finding) {
+      return {
+        key: `c${obligation.id}`, clause: finding?.clause || obligation.clause_ref, title: obligation.topic,
+        severity: capitalize(assessment.severity || 'low'), control: controlOf(obligation), track: { state: 'covered', step: 4 },
+      }
     }
-    return { key: `c${index}`, clause: item.clause, title: item.title, severity: item.severity, control: item.control, track: { state: 'covered', step: 4 } }
+    return { key: `f${finding.id}`, clause: finding.clause, title: finding.title, severity: finding.severity, due: finding.due, finding, track: trackFinding(finding, actions) }
   }).filter(Boolean)
 }
 
@@ -51,7 +68,7 @@ function ObligationRow({ row, onReview }) {
       {track.state === 'covered' && <Badge tone="success"><i/> Covered</Badge>}
       {track.state === 'assigned' && <span className="ob-owner" title={track.owner}><span className="avatar">{initialsOf(track.owner)}</span><b>{track.owner}</b></span>}
       {track.state === 'unassigned' && (onReview
-        ? <button className="ob-link warn" onClick={() => onReview(finding.id)} title="Open in the review queue to assign an owner">Assign <Icon name="arrow" size={12}/></button>
+        ? <button className="ob-link warn" onClick={() => onReview(finding.id)} title="Open in the review queue to assign an owner">Review <Icon name="arrow" size={12}/></button>
         : <Badge tone="warning">Awaiting review</Badge>)}
       {track.state === 'rejected' && (onReview
         ? <button className="ob-link" onClick={() => onReview(finding.id)}>View <Icon name="arrow" size={12}/></button>
@@ -61,15 +78,26 @@ function ObligationRow({ row, onReview }) {
 }
 
 // Details for one regulation, split into an overview and the full obligations list.
-// Everyone can read it; only administrators get `onRemove`. `onReview` lets officers jump to the review queue.
-export default function RegulationModal({ circular, onClose, onReview, onRemove }) {
-  const { findings, actions } = useApp()
+// Everyone can read it; administrators (`canManage`) can re-run the analysis or remove it.
+// `onReview` lets officers jump to the review queue.
+export default function RegulationModal({ circular, canManage, onClose, onReview, onRemove }) {
+  const { notify } = useApp()
+  const gapsQuery = useCircularGaps(circular.id)
+  const findingsQuery = useFindings()
+  const actionsQuery = useActions()
+  const exporter = useExportCircular()
+  const rerun = useRunGapAnalysis()
   const [tab, setTab] = useState('overview')
   const [filter, setFilter] = useState('all')
   const [confirming, setConfirming] = useState(false)
   useEscape(onClose)
 
-  const rows = buildRows(circular, findings, actions)
+  const queries = [gapsQuery, findingsQuery, actionsQuery]
+  const obligations = gapsQuery.data || []
+  const rows = buildRows(obligations, findingsQuery.data || [], actionsQuery.data || [])
+  const notApplicable = obligations.filter(o => o.applicable === false).length
+  const verified = obligations.filter(o => o.quote_verified).length
+  const verifiedShare = obligations.length ? Math.round((verified / obligations.length) * 100) : 0
   const count = state => rows.filter(r => r.track.state === state).length
   const covered = count('covered')
   const assigned = count('assigned')
@@ -78,19 +106,28 @@ export default function RegulationModal({ circular, onClose, onReview, onRemove 
   const counted = rows.filter(r => r.track.state !== 'rejected')
   const overall = counted.length ? Math.round(counted.reduce((sum, r) => sum + r.track.step * 25, 0) / counted.length) : 0
 
-  const filters = [['all', 'All', rows.length], ['unassigned', 'Needs assignment', waiting], ['assigned', 'Assigned', assigned], ['covered', 'Covered', covered]]
+  const filters = [['all', 'All', rows.length], ['unassigned', 'Needs review', waiting], ['assigned', 'Assigned', assigned], ['covered', 'Covered', covered]]
   const visible = filter === 'all' ? rows : rows.filter(r => r.track.state === filter)
   const segments = [['covered', 'Covered', covered], ['assigned', 'Assigned', assigned], ['unassigned', 'Not assigned', waiting], ['rejected', 'Rejected', rejected]]
 
   const exportRows = rows.map(r => [circular.title, circular.no, r.clause, r.title, r.severity, r.control || r.finding.control, r.due || '', r.track.owner || r.finding?.owner || '', exportStatus(r.track), `${r.track.step * 25}%`])
 
   const facts = [
-    ['Regulator', `${circular.reg} · ${regulators[circular.reg] || circular.reg}`],
+    ['Issuer', circular.issuer],
     ['Reference', circular.no],
-    ['Type', circular.type || 'Circular'],
+    ['Type', circular.type],
     ['Published', circular.date],
-    ['Added to Aegis', circular.added ? `${circular.added}${circular.addedBy ? ` · ${circular.addedBy}` : ''}` : '—'],
+    ['Effective', circular.effective],
+    ['Added to Aegis', `${circular.added} · ${circular.fileName}`],
   ]
+
+  const downloadJson = () => exporter.mutate({ id: circular.id, fileName: `${circular.no}.json` }, {
+    onError: error => notify(`The export could not be downloaded: ${error.message}`, 'error'),
+  })
+  const runAgain = () => rerun.mutate(circular.id, {
+    onSuccess: () => { notify('Gap analysis restarted. The register shows its progress.', 'info'); onClose() },
+    onError: error => notify(error.message, 'error'),
+  })
 
   return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}>
     <div className="modal reg-modal" role="dialog" aria-modal="true" aria-label={circular.title}>
@@ -98,18 +135,23 @@ export default function RegulationModal({ circular, onClose, onReview, onRemove 
         <span className={`reg-logo lg ${circular.reg.toLowerCase()}`}>{circular.reg.slice(0, 2)}</span>
         <div>
           <h2>{circular.title}</h2>
-          <p>{circular.reg} · {circular.type || 'Circular'} · {circular.no} · Published {circular.date}</p>
+          <p>{circular.reg} · {circular.type} · {circular.no} · Published {circular.date}</p>
         </div>
         <button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button>
       </header>
 
       <div className="reg-tabs" role="tablist">
         <button role="tab" aria-selected={tab === 'overview'} className={tab === 'overview' ? 'active' : ''} onClick={() => setTab('overview')}><Icon name="file" size={14}/> Overview</button>
-        <button role="tab" aria-selected={tab === 'obligations'} className={tab === 'obligations' ? 'active' : ''} onClick={() => setTab('obligations')}><Icon name="review" size={14}/> Obligations <span>{rows.length}</span>{waiting > 0 && <i title={`${waiting} not assigned`}/>}</button>
+        <button role="tab" aria-selected={tab === 'obligations'} className={tab === 'obligations' ? 'active' : ''} onClick={() => setTab('obligations')}><Icon name="review" size={14}/> Obligations <span>{rows.length}</span>{waiting > 0 && <i title={`${waiting} awaiting review`}/>}</button>
       </div>
 
       <div className="reg-body">
+        {circular.processing && <div className="ov-processing"><span className="spinner" aria-hidden/><span><b>{circular.status}</b> · results update when processing finishes.</span></div>}
+        {circular.failed && <div className="confirm-box"><Icon name="alert" size={16}/><span>Processing failed: {circular.error}</span></div>}
+        <LoadState queries={queries} label="Loading obligations…"/>
+
         {tab === 'overview' && <>
+          <RegulationSummary summary={circular.summary}/>
           <div className="ov-grid">
             <section className="ov-card ov-facts">
               <h4>Source document</h4>
@@ -124,8 +166,8 @@ export default function RegulationModal({ circular, onClose, onReview, onRemove 
             </section>
           </div>
 
-          <div className="detail-summary"><section><b>{circular.obligations}</b><span>Obligations</span></section><section><b>{circular.gaps}</b><span>Potential gaps</span></section><section><b>94%</b><span>Extraction confidence</span></section></div>
-          <div className="ov-verified"><Icon name="badgeCheck" size={18}/><b>Source document verified</b><span>Clauses were checked against the original publication.</span></div>
+          <div className="detail-summary"><section><b>{circular.obligations}</b><span>Obligations</span></section><section><b>{circular.gaps}</b><span>Open gaps</span></section><section><b>{notApplicable}</b><span>Not applicable to us</span></section><section><b>{verifiedShare}%</b><span>Citations verified</span></section></div>
+          <div className="ov-verified"><Icon name="badgeCheck" size={18}/><b>{verified} of {obligations.length} citations verified</b><span>Each quoted clause was matched word for word against the original publication.</span></div>
         </>}
 
         {tab === 'obligations' && <>
@@ -138,17 +180,20 @@ export default function RegulationModal({ circular, onClose, onReview, onRemove 
           {visible.length > 0
             ? <div className="ob-list">{visible.map(row => <ObligationRow key={row.key} row={row} onReview={onReview}/>)}</div>
             : <div className="ob-empty"><span className="icon-box"><Icon name="check"/></span><b>{rows.length ? 'Nothing in this view' : 'No obligations yet'}</b><p>{rows.length ? 'Try another filter to see the other obligations.' : 'Obligations appear here once the document has been analyzed.'}</p></div>}
+          {notApplicable > 0 && <p className="ob-note">{notApplicable} obligation{notApplicable === 1 ? '' : 's'} in this document {notApplicable === 1 ? 'does' : 'do'} not apply to the organisation and {notApplicable === 1 ? 'is' : 'are'} not listed.</p>}
         </>}
       </div>
 
       <footer className="reg-foot">
-        {confirming && <div className="confirm-box"><Icon name="alert" size={16}/><span>Remove <b>{circular.title}</b> from Aegis? Compliance officers will no longer see it, and findings still awaiting review are withdrawn. This can’t be undone.</span></div>}
+        {confirming && <div className="confirm-box"><Icon name="alert" size={16}/><span>Remove <b>{circular.title}</b> from Aegis? Its obligations, findings and actions are deleted; the audit trail keeps a record. This can’t be undone.</span></div>}
         <div className="modal-actions">
           {confirming
             ? <><button className="secondary" onClick={() => setConfirming(false)}>Keep regulation</button><button className="primary danger" onClick={onRemove}><Icon name="trash" size={15}/> Yes, remove</button></>
             : <>
-              {onRemove && <button className="danger-outline" onClick={() => setConfirming(true)}><Icon name="trash" size={15}/> Remove</button>}
-              <button className="secondary" onClick={() => downloadCsv(`${circular.reg}-obligations.csv`, [['Regulation', 'Reference', 'Clause', 'Obligation', 'Severity', 'Control', 'Due', 'Owner', 'Status', 'Progress'], ...exportRows])}><Icon name="download" size={15}/> Export obligations</button>
+              {onRemove && <button className="danger-outline" onClick={() => setConfirming(true)} disabled={circular.processing}><Icon name="trash" size={15}/> Remove</button>}
+              {canManage && <button className="secondary" onClick={runAgain} disabled={circular.processing || rerun.isPending}><Icon name="rotate" size={15}/> Re-run analysis</button>}
+              <button className="secondary" onClick={downloadJson} disabled={circular.processing || exporter.isPending}><Icon name="download" size={15}/> Export JSON</button>
+              <button className="secondary" onClick={() => downloadCsv(`${circular.reg}-obligations.csv`, [['Regulation', 'Reference', 'Clause', 'Obligation', 'Severity', 'Control', 'Due', 'Owner', 'Status', 'Progress'], ...exportRows])}><Icon name="download" size={15}/> Export CSV</button>
               <button className="primary" onClick={onClose}>Close</button>
             </>}
         </div>

@@ -1,6 +1,6 @@
 """Prompt for drafting a remediation action plan from a circular's open compliance gaps."""
 
-PROMPT_VERSION = "action-plan-v1"
+PROMPT_VERSION = "action-plan-v2"
 
 SYSTEM_INSTRUCTION = """\
 You are a compliance programme manager. You turn the open compliance gaps found for one regulatory document into \
@@ -24,7 +24,11 @@ for documentation-only clarifications.
 6. `acceptance_criteria` are concrete and verifiable (a policy section approved with the new text, a control \
 designed, implemented and tested, a system change deployed and evidenced).
 7. Set `compliance_deadline` only when the document explicitly states a date or period by which entities must \
-comply; compute it from the dates given. Never guess.\
+comply; compute it from the dates given. Never guess.
+8. For every action that amends policy text, add one `policy_updates` entry per amended section. Start from that \
+section's current text shown in the linked evidence, change only what the missing requirements need, keep the \
+policy's style and every unaffected sentence, and write the complete revised section. Leave `policy_updates` \
+empty for actions that do not change policy text.\
 """
 
 
