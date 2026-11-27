@@ -1,16 +1,30 @@
-# React + Vite
+# Aegis – Compliance Copilot (frontend)
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + Vite + Tailwind CSS v4 interface for the AI Regulatory Change & Compliance Copilot.
 
-Currently, two official plugins are available:
+## Run
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+```bash
+npm install
+npm run dev      # http://localhost:5173
+npm run build
+npm run lint
+```
 
-## React Compiler
+Sign in as **Compliance Officer** (`officer@aegis.ai`) or **System Administrator** (`admin@aegis.ai`).
+The app currently runs on mock data held in browser state; the FastAPI backend in `../backend` is not wired in yet.
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Structure
 
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+```
+src/
+  main.jsx, App.jsx      entry point, app state and routing between pages
+  index.css              Tailwind import and all component styles
+  context/AppContext.js  shared state (findings, actions, audit, toasts, ...)
+  pages/                 Login, Dashboard, Circulars, ReviewQueue, Actions, Audit,
+                         AdminSources, AdminPage (ingestion, users, settings)
+  components/            Shell, Topbar, Icon, Badge, Metric, Setting, Toast,
+                         UploadModal, Chat
+  data/                  seed data and the mock policy knowledge base
+  utils/                 CSV export, date helpers, hooks
+```
