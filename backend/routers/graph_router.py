@@ -10,8 +10,10 @@ from services.auth.user_seed import sync_owners
 from services.company_doc_extractor import ExtractionError, extract_company_graph
 from services.graph_file_service import load_graph, load_schema, save_graph
 from services.graph_ingestion_service import GraphValidationError, get_graph_summary, ingest_graph
+from utils.logging_config import SECURITY_LOGGER
 
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger(SECURITY_LOGGER)
 
 router = APIRouter(prefix="/api/graph", tags=["graph"], dependencies=[Depends(current_user)])
 admin_only = [Depends(require_roles(UserRole.ADMINISTRATOR))]
@@ -30,6 +32,9 @@ async def extract_graph_from_documents():
         raise HTTPException(status_code=422, detail=str(error)) from error
 
     save_graph(graph, settings.extracted_graph_path)
+    logger.info(
+        "Company graph extracted: %d nodes, %d relationships", len(graph["nodes"]), len(graph["relationships"])
+    )
     return {
         "output": settings.extracted_graph_name,
         "source_documents": graph["metadata"]["source_documents"],
@@ -51,6 +56,7 @@ async def ingest_extracted_graph(
     try:
         summary = await ingest_graph(graph, schema, reset=reset, embed=embed)
         summary["owners_added"] = await sync_owners(graph)
+        security_logger.warning("Company graph re-ingested (reset=%s, embed=%s): %s", reset, embed, summary)
         return summary
     except GraphValidationError as error:
         raise HTTPException(status_code=422, detail=error.errors) from error

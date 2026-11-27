@@ -4,3 +4,5 @@ pytest-asyncio==1.2.0
 pytest-cov==7.0.0
 pip-audit==2.9.0
 bandit==1.8.6
+# documentation generator (docs/generate_documentation.py)
+python-docx==1.2.0

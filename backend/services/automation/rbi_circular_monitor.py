@@ -30,7 +30,7 @@ from .sebi_circular_monitor import (
 
 
 LISTING_URL = "https://www.rbi.org.in/scripts/BS_CircularIndexDisplay.aspx"
-DATE_CUTOFF = date(2026, 9, 1)
+DATE_CUTOFF = date(2026, 1, 1)
 MAX_DOWNLOAD_ATTEMPTS = 2
 DOWNLOAD_RETRY_DELAY_MS = 2_000
 

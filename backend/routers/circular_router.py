@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
@@ -12,6 +13,10 @@ from schemas.circular_api import CircularOut, ClauseOut, EventOut, ObligationOut
 from services.circulars.circular_service import CircularBusyError, CircularService
 from services.circulars.report import circular_out, circulars_out
 from services.circulars.storage import safe_file_name
+from utils.logging_config import SECURITY_LOGGER
+
+logger = logging.getLogger(__name__)
+security_logger = logging.getLogger(SECURITY_LOGGER)
 
 router = APIRouter(prefix="/api/circulars", tags=["circulars"], dependencies=[Depends(current_user)])
 
@@ -36,17 +41,30 @@ async def upload_circular(
 ):
     limit = settings.max_upload_mb * 1024 * 1024
     data = await file.read(limit + 1)
+    file_name = safe_file_name(file.filename)
     if not data:
+        logger.warning("User %s uploaded an empty file '%s'", user.id, file_name)
         raise HTTPException(status_code=400, detail="The uploaded file is empty")
     if len(data) > limit:
+        logger.warning("User %s uploaded '%s' over the %s MB limit", user.id, file_name, settings.max_upload_mb)
         raise HTTPException(status_code=413, detail=f"The file is larger than {settings.max_upload_mb} MB")
     if not data.startswith(PDF_SIGNATURE):
+        security_logger.warning("User %s uploaded '%s', which is not a PDF; it was rejected", user.id, file_name)
         raise HTTPException(status_code=415, detail="Only PDF files are supported")
     try:
-        registration = await service.submit(data, safe_file_name(file.filename), force, user.name)
+        registration = await service.submit(data, file_name, force, user.name)
     except CircularBusyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
+    logger.info(
+        "User %s uploaded '%s' (%d bytes) as circular %s%s%s",
+        user.id,
+        file_name,
+        len(data),
+        registration.circular.id,
+        " - duplicate of an earlier upload" if registration.duplicate else "",
+        " (forced re-processing)" if force else "",
+    )
     status_code = status.HTTP_200_OK if registration.duplicate else status.HTTP_202_ACCEPTED
     return _submit_response(registration.circular, registration.duplicate, status_code)
 
@@ -71,6 +89,7 @@ async def delete_circular(
         await service.delete(circular, admin.name)
     except CircularBusyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    security_logger.warning("Administrator %s deleted circular %s ('%s')", admin.id, circular.id, circular.file_name)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -78,6 +97,7 @@ async def delete_circular(
 async def view_source(circular: Circular = Depends(get_circular_or_404)):
     path = Path(circular.file_path).resolve()
     if not path.is_relative_to(settings.uploads_dir.resolve()) or not path.is_file():
+        logger.warning("Source PDF for circular %s is missing or outside the uploads folder", circular.id)
         raise HTTPException(status_code=404, detail="The original PDF for this regulation is no longer stored")
     return FileResponse(path, media_type="application/pdf", filename=circular.file_name, content_disposition_type="inline")
 
@@ -103,10 +123,12 @@ async def list_events(circular: Circular = Depends(get_circular_or_404)):
 @router.post("/{circular_id}/reprocess", response_model=SubmitCircularOut, status_code=status.HTTP_202_ACCEPTED)
 async def reprocess_circular(
     circular: Circular = Depends(get_circular_or_404),
+    user: UserAccount = Depends(current_user),
     service: CircularService = Depends(get_circular_service_dep),
 ):
     try:
         await service.reprocess(circular)
     except CircularBusyError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    logger.info("User %s restarted processing of circular %s", user.id, circular.id)
     return _submit_response(circular, False, status.HTTP_202_ACCEPTED)

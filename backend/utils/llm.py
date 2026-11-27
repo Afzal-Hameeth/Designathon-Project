@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import time
 from functools import lru_cache
 from typing import TypeVar
 
@@ -90,9 +91,23 @@ class GeminiLLM:
             raise LLMError("GEMINI_API_KEY is not set")
 
         for attempt in range(self.max_retries + 1):
+            started = time.perf_counter()
             try:
-                return await self._client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+                response = await self._client.aio.models.generate_content(model=self.model, contents=contents, config=config)
+                usage = response.usage_metadata
+                logger.info(
+                    "Gemini %s call (%s) took %.0f ms; tokens in=%s out=%s",
+                    self.model,
+                    config.response_schema.__name__ if isinstance(config.response_schema, type) else "text",
+                    (time.perf_counter() - started) * 1000,
+                    getattr(usage, "prompt_token_count", "?"),
+                    getattr(usage, "candidates_token_count", "?"),
+                )
+                return response
             except errors.APIError as exc:
+                logger.warning(
+                    "Gemini %s call failed after %.0f ms with %s", self.model, (time.perf_counter() - started) * 1000, exc.code
+                )
                 suggested = _suggested_retry_delay(exc)
                 if suggested is not None and suggested > MAX_RETRY_WAIT_SECONDS:
                     raise LLMError(

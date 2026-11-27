@@ -75,6 +75,21 @@ class Settings:
     login_window_seconds: int = int(os.getenv("LOGIN_WINDOW_SECONDS") or 900)
     # Assistant questions each person may ask per minute; every question costs LLM calls.
     assistant_per_minute: int = int(os.getenv("ASSISTANT_PER_MINUTE") or 20)
+    # Browser error reports accepted per client address per minute (they need no sign-in).
+    client_logs_per_minute: int = int(os.getenv("CLIENT_LOGS_PER_MINUTE") or 30)
+
+    # Logging. Every category gets its own rotating file in LOG_DIR; LOG_FORMAT=json writes one JSON object per line
+    # for log shippers (ELK, Splunk, Loki).
+    log_dir: Path = Path(os.getenv("LOG_DIR") or BASE_DIR.parent / "logs")
+    log_level: str = (os.getenv("LOG_LEVEL") or "INFO").upper()
+    log_format: str = (os.getenv("LOG_FORMAT") or "text").lower()
+    log_max_mb: int = int(os.getenv("LOG_MAX_MB") or 10)
+    log_backups: int = int(os.getenv("LOG_BACKUPS") or 10)
+    log_to_console: bool = _flag("LOG_TO_CONSOLE", True)
+
+    # The Playwright SEBI/RBI circular collectors that start with the server.
+    circular_monitor_enabled: bool = _flag("CIRCULAR_MONITOR_ENABLED", True)
+    circular_monitor_headless: bool = _flag("CIRCULAR_MONITOR_HEADLESS", False)
 
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
     gemini_model: str = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"

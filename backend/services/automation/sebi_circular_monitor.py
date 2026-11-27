@@ -21,7 +21,7 @@ LISTING_URL = (
     "https://www.sebi.gov.in/sebiweb/home/HomeAction.do"
     "?doListing=yes&sid=1&ssid=7&smid=0"
 )
-DATE_CUTOFF = date(2026, 9, 1)
+DATE_CUTOFF = date(2026, 1, 1)
 POLL_INTERVAL_SECONDS = 2 * 60 * 60
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 AUTOMATION_DIR = Path(__file__).resolve().parent
@@ -429,11 +429,12 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-    )
-    run_monitor(Event(), headless=args.headless, once=args.once)
+    from config import settings
+    from services.automation.rbi_circular_monitor import poll_after_sebi
+    from utils.logging_config import setup_logging
+
+    setup_logging(settings.log_dir, level=settings.log_level, log_format=settings.log_format)
+    run_monitor(Event(), headless=args.headless, once=args.once, after_poll=poll_after_sebi)
 
 
 if __name__ == "__main__":
