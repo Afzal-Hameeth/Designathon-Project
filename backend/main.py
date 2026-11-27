@@ -1,8 +1,6 @@
 import asyncio
-import sys
 import logging
 import os
-import sys
 import threading
 from contextlib import asynccontextmanager
 
@@ -24,6 +22,7 @@ from routers.audit_router import router as audit_router
 from routers.auth_router import router as auth_router
 from routers.circular_router import router as circular_router
 from routers.circular_ws_router import router as circular_ws_router
+from routers.client_log_router import router as client_log_router
 from routers.finding_router import router as finding_router
 from routers.gap_router import router as gap_router
 from routers.graph_router import router as graph_router
@@ -44,13 +43,16 @@ from services.task_registry import TaskRegistry
 from utils.embedding_model import get_embedding_model
 from utils.http_security import BodySizeLimitMiddleware, SecurityHeadersMiddleware
 from utils.llm import get_llm
+from utils.logging_config import setup_logging
+from utils.request_logging import RequestLoggingMiddleware
 
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.StreamHandler(sys.stdout)
-    ]
+setup_logging(
+    settings.log_dir,
+    level=settings.log_level,
+    log_format=settings.log_format,
+    max_mb=settings.log_max_mb,
+    backups=settings.log_backups,
+    console=settings.log_to_console,
 )
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,12 @@ def _warn_about_insecure_settings() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    logger.info(
+        "Aegis AI API starting (graph store: %s, logs: %s, level %s)",
+        "Neo4j" if settings.neo4j_flag else "SQLite",
+        settings.log_dir,
+        settings.log_level,
+    )
     _warn_about_insecure_settings()
     await init_db()
     await seed_users()
@@ -95,16 +103,19 @@ async def lifespan(app: FastAPI):
     monitor_thread = threading.Thread(
         target=run_monitor,
         args=(monitor_stop_event,),
-        kwargs={"headless": False, "after_poll": poll_after_sebi},
+        kwargs={"headless": settings.circular_monitor_headless, "after_poll": poll_after_sebi},
         name="sebi-rbi-circular-monitor",
         daemon=True,
     )
-    monitor_thread.start()
-    logger.info(
-        "SEBI circular monitor started in the background; RBI runs immediately "
-        "after each SEBI check (SEBI interval: %d seconds)",
-        POLL_INTERVAL_SECONDS,
-    )
+    if settings.circular_monitor_enabled:
+        monitor_thread.start()
+        logger.info(
+            "SEBI circular monitor started in the background; RBI runs immediately "
+            "after each SEBI check (SEBI interval: %d seconds)",
+            POLL_INTERVAL_SECONDS,
+        )
+    else:
+        logger.info("SEBI/RBI circular monitors are switched off (CIRCULAR_MONITOR_ENABLED=false)")
 
     app.state.progress_broker = ProgressBroker()
     app.state.tasks = TaskRegistry()
@@ -112,17 +123,21 @@ async def lifespan(app: FastAPI):
     pipeline = CircularPipeline(app.state.llm, app.state.embedder, app.state.progress_broker.publish)
     app.state.circular_service = CircularService(pipeline, app.state.tasks)
     app.state.assistant_service = AssistantService(app.state.llm, app.state.embedder)
+    logger.info("Aegis AI API ready")
     try:
         yield
     finally:
+        logger.info("Aegis AI API shutting down")
         monitor_stop_event.set()
-        await asyncio.to_thread(monitor_thread.join, 75)
         if monitor_thread.is_alive():
-            logger.warning("SEBI/RBI circular monitors did not stop before shutdown")
+            await asyncio.to_thread(monitor_thread.join, 75)
+            if monitor_thread.is_alive():
+                logger.warning("SEBI/RBI circular monitors did not stop before shutdown")
         await app.state.tasks.shutdown()
         await app.state.llm.aclose()
         await close_driver()
         await close_db()
+        logger.info("Aegis AI API stopped")
 
 
 def configure(app: FastAPI) -> FastAPI:
@@ -138,8 +153,9 @@ def configure(app: FastAPI) -> FastAPI:
     async def health() -> dict:
         return {"status": "ok"}
 
-    # Starlette runs the last-added middleware first: headers wrap everything, then host and CORS checks, then the
-    # size cap before any body is read, then compression.
+    # Starlette runs the last-added middleware first: request logging sees every request (including refused ones),
+    # headers wrap every response, then host and CORS checks, then the size cap before any body is read, then
+    # compression.
     app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=(settings.max_upload_mb + 1) * 1024 * 1024)
     app.add_middleware(
@@ -148,16 +164,17 @@ def configure(app: FastAPI) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
-        expose_headers=["Content-Disposition", "Retry-After"],
+        expose_headers=["Content-Disposition", "Retry-After", "X-Request-ID"],
         max_age=600,
     )
     if "*" not in settings.allowed_hosts:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(settings.allowed_hosts))
     app.add_middleware(SecurityHeadersMiddleware)
+    app.add_middleware(RequestLoggingMiddleware)
 
     for router in (
         auth_router, graph_router, circular_router, gap_router, action_plan_router, finding_router, action_router,
-        owner_router, audit_router, assistant_router, circular_ws_router,
+        owner_router, audit_router, assistant_router, circular_ws_router, client_log_router,
     ):
         app.include_router(router)
     return app
@@ -173,6 +190,7 @@ if __name__ == "__main__":
         host=os.getenv("HOST", "127.0.0.1"),
         port=int(os.getenv("PORT", "8000")),
         server_header=False,
+        log_config=None,
         proxy_headers=True,
         forwarded_allow_ips=os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1"),
     )

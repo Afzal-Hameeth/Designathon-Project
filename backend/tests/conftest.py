@@ -28,6 +28,10 @@ os.environ.update({
     "MAX_UPLOAD_MB": "1",
     "LOGIN_MAX_FAILURES": "3",
     "ASSISTANT_PER_MINUTE": "2",
+    "CLIENT_LOGS_PER_MINUTE": "3",
+    "LOG_DIR": str(TEST_ROOT / "logs"),
+    "LOG_TO_CONSOLE": "false",
+    "CIRCULAR_MONITOR_ENABLED": "false",
 })
 sys.path.insert(0, str(BACKEND_DIR))
 
@@ -37,6 +41,12 @@ OFFICER_EMAIL = "ananya.rao@arthveda.in"
 ADMIN_EMAIL = "admin@aegis.ai"
 PASSWORD = os.environ["SEED_USER_PASSWORD"]
 PDF_BYTES = b"%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n"
+LOG_DIR = TEST_ROOT / "logs"
+
+
+def read_log(name: str) -> str:
+    path = LOG_DIR / name
+    return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
 def wait_until(condition, timeout: float = 2.0) -> bool:
@@ -138,8 +148,10 @@ def admin(client) -> dict:
 
 @pytest.fixture(autouse=True)
 def reset_rate_limits():
-    from routers import assistant_router, auth_router
+    from routers import assistant_router, auth_router, client_log_router
 
-    for limiter in (auth_router.account_failures, auth_router.address_failures, assistant_router.questions):
+    for limiter in (
+        auth_router.account_failures, auth_router.address_failures, assistant_router.questions, client_log_router.reports,
+    ):
         limiter._events.clear()
     yield

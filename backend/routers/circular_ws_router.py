@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
 
 from config import settings
@@ -5,6 +7,10 @@ from repositories import circular_repository, event_repository
 from schemas.circular_api import EventOut
 from services.auth import auth_service
 from services.circulars.pipeline import TERMINAL_STAGES
+from utils.logging_config import SECURITY_LOGGER, bind_user
+
+logger = logging.getLogger(__name__)
+security_logger = logging.getLogger(SECURITY_LOGGER)
 
 router = APIRouter(tags=["circulars"])
 
@@ -25,18 +31,23 @@ async def circular_progress(websocket: WebSocket, circular_id: int):
     """Replays the stored progress events of a circular, then streams live ones until processing ends."""
     origin = websocket.headers.get("origin")
     if origin is not None and origin not in settings.cors_origins:
+        security_logger.warning("Progress socket for circular %s refused: origin %s is not allowed", circular_id, origin)
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Origin not allowed")
         return
     token = _token(websocket)
-    if token is None or await auth_service.user_for_token(token) is None:
+    user = await auth_service.user_for_token(token) if token else None
+    if user is None:
+        security_logger.warning("Progress socket for circular %s refused: missing or invalid token", circular_id)
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason="Sign in to continue.")
         return
+    bind_user(user.id)
     circular = await circular_repository.get(circular_id)
     if circular is None:
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION, reason=f"Circular {circular_id} not found")
         return
 
     await websocket.accept(subprotocol=AUTH_SUBPROTOCOL)
+    logger.info("User %s is following the progress of circular %s", user.id, circular_id)
     broker = websocket.app.state.progress_broker
     queue = broker.subscribe(circular_id)
     try:
