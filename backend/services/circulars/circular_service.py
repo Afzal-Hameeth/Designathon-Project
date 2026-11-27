@@ -36,7 +36,7 @@ class CircularService:
     async def register(self, data: bytes, file_name: str, force: bool = False) -> Registration:
         """Stores the file and creates the Circular row. An identical file is reused unless force is set."""
         source_hash = compute_source_hash(data)
-        path = save_source_file(data, source_hash, file_name)
+        path = save_source_file(data, source_hash)
         existing = await circular_repository.get_by_hash(source_hash)
         if existing is None:
             return Registration(await circular_repository.create(source_hash, file_name, str(path)), duplicate=False)

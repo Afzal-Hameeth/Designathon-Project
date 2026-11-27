@@ -87,7 +87,7 @@ export default function Dashboard() {
           <div className="panel-head"><div><h2>Priority review queue</h2><p>AI findings waiting for officer sign-off</p></div><button className="text-btn" onClick={() => navigate('review')}>View all <Icon name="arrow" size={14}/></button></div>
           <div className="finding-list">{pendingList.slice(0, 4).map(f => <button key={f.id} className="finding-row" onClick={() => openFinding(f.id)}>
             <div className={`severity-dot ${f.severity.toLowerCase()}`}></div>
-            <div className="finding-main"><b>{f.title}</b><span>{f.regulator} · {f.clause} · <strong>{f.confidence}% confidence</strong></span></div>
+            <div className="finding-main"><b title={f.title}>{f.title}</b><span>{f.regulator} · {f.clause} · <strong>{f.confidence}% confidence</strong></span></div>
             <Badge tone={f.severity.toLowerCase()}>{f.severity}</Badge>
             <div className="due"><small>Due</small><span>{f.due || '—'}</span></div><Icon name="chevron" size={16}/>
           </button>)}

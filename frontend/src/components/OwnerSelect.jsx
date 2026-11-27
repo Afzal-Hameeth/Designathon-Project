@@ -46,7 +46,7 @@ export default function OwnerSelect({ id, value, options, onChange, disabled = f
       onClick={() => (open ? setOpen(false) : openMenu())}
     >
       <span className="avatar">{initialsOf(value)}</span>
-      <span><b>{value}</b><small>{current?.role || 'Control Owner'}</small></span>
+      <span><b>{value}</b><small>{current?.role || 'Responsible owner'}</small></span>
       <Icon name="down" size={15}/>
     </button>
     {open && <div className="owner-menu" role="listbox" aria-labelledby={id}>

@@ -8,12 +8,12 @@ import { useDeleteCircular } from '../hooks/useDeleteCircular'
 
 // Administrators upload regulations here, check regulator websites and can remove them. Officers only read them.
 export default function AdminRegulations() {
-  const { user, openUpload, notify, feed, syncFeed } = useApp()
+  const { openUpload, notify, feed, syncFeed, regulationFocus } = useApp()
   const circularsQuery = useCirculars()
   const deleteCircular = useDeleteCircular()
   const waiting = feed.reduce((sum, site) => sum + site.items.length, 0)
 
-  const remove = (circular, closeModal) => deleteCircular.mutate({ id: circular.id, actor: user.name }, {
+  const remove = (circular, closeModal) => deleteCircular.mutate({ id: circular.id }, {
     onSuccess: () => { closeModal(); notify(`${circular.title} was removed.`) },
     onError: error => notify(error.message, 'error'),
   })
@@ -35,7 +35,7 @@ export default function AdminRegulations() {
         </div>)}</div>
       </section>
       {circularsQuery.data
-        ? <RegulationBrowser circulars={circularsQuery.data} canManage onRemove={remove} emptyHint="Add a regulation to start the analysis."/>
+        ? <RegulationBrowser circulars={circularsQuery.data} initialId={regulationFocus?.id ?? null} canManage onRemove={remove} emptyHint="Add a regulation to start the analysis."/>
         : <LoadState queries={[circularsQuery]} label="Loading regulations…"/>}
     </div>
   </>

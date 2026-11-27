@@ -4,7 +4,7 @@ import { endpoints } from '../api/endpoints'
 import { queryKeys } from '../api/queryKeys'
 import { toOwner } from '../api/mappers/owner'
 
-// Owners from the company graph, who can be assigned remediation actions.
+// The responsible owners stored in the database: the people actions can be assigned to.
 export function useOwners() {
   return useQuery({
     queryKey: queryKeys.owners,

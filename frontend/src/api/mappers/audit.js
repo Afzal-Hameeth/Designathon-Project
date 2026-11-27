@@ -6,7 +6,7 @@ export const SYSTEM_ACTOR = 'Aegis AI'
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 const pad = n => String(n).padStart(2, '0')
 
-function whenLabel(timestamp) {
+export function whenLabel(timestamp) {
   const date = new Date(timestamp)
   const time = `${pad(date.getHours())}:${pad(date.getMinutes())}`
   const yesterday = new Date()

@@ -8,10 +8,11 @@ import { statusTone } from '../api/mappers/circular'
 
 // The regulation register: summary, source filters, and a column-per-fact table.
 // `canManage` is true for administrators, who can also re-run or remove a regulation from the modal.
-export default function RegulationBrowser({ circulars, canManage = false, onRemove, onReview, emptyHint }) {
+// `initialId` opens that regulation straight away.
+export default function RegulationBrowser({ circulars, canManage = false, onRemove, onReview, emptyHint, initialId = null }) {
   const [query, setQuery] = useState('')
   const [source, setSource] = useState('All')
-  const [selectedId, setSelectedId] = useState(null)
+  const [selectedId, setSelectedId] = useState(initialId)
 
   const sources = [...Object.keys(regulators), ...(circulars.some(c => c.reg === OTHER_REGULATOR) ? [OTHER_REGULATOR] : [])]
   const countFor = reg => circulars.filter(c => c.reg === reg).length

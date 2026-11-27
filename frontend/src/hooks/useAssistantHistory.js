@@ -3,11 +3,11 @@ import { api } from '../api/client'
 import { endpoints } from '../api/endpoints'
 import { queryKeys } from '../api/queryKeys'
 
-// Earlier questions and answers, newest first.
-export function useAssistantHistory({ askedBy, limit = 20, enabled = true } = {}) {
+// The signed-in person's earlier questions and answers, newest first.
+export function useAssistantHistory({ limit = 20, enabled = true } = {}) {
   return useQuery({
-    queryKey: [...queryKeys.assistantHistory, askedBy ?? 'all', limit],
-    queryFn: () => api.get(endpoints.assistantHistory(), { asked_by: askedBy, limit }),
+    queryKey: [...queryKeys.assistantHistory, limit],
+    queryFn: () => api.get(endpoints.assistantHistory(), { limit }),
     enabled,
   })
 }

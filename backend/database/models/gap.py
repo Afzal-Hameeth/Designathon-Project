@@ -54,8 +54,6 @@ class GapAssessment(Model):
     context_snapshot = fields.TextField()
     context_hash = fields.CharField(max_length=64)
     model = fields.CharField(max_length=64)
-    prompt_version = fields.CharField(max_length=32)
-
     review_status = fields.CharEnumField(ReviewStatus, default=ReviewStatus.PENDING, max_length=20)
     reviewer_comment = fields.TextField(null=True)
     reviewed_by = fields.CharField(max_length=128, null=True)

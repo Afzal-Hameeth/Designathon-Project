@@ -7,7 +7,7 @@ import { invalidateAll } from './invalidate'
 export function useDeleteCircular() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, actor }) => api.del(endpoints.circular(id), { actor }),
+    mutationFn: ({ id }) => api.del(endpoints.circular(id)),
     onSuccess: () => invalidateAll(queryClient),
   })
 }

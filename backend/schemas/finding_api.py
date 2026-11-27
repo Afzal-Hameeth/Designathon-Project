@@ -28,7 +28,6 @@ class FindingOut(ObligationGapOut):
 
 
 class FindingReviewIn(BaseModel):
-    actor: str = Field(min_length=1, description="Name of the compliance officer making the change")
     decision: Literal["approved", "rejected"] | None = Field(
         None, description="Sign-off decision; omit to only save edits to a pending finding"
     )

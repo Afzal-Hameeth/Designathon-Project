@@ -96,7 +96,7 @@ async def _cancel_fully_rejected(items: list[ActionItem]) -> list[str]:
     return cancelled
 
 
-async def review(obligation_id: int, review: FindingReviewIn) -> FindingOut:
+async def review(obligation_id: int, review: FindingReviewIn, actor: str) -> FindingOut:
     gap = await gap_repository.get_assessed(obligation_id)
     if gap is None:
         raise FindingNotFoundError(f"Obligation {obligation_id} has no gap assessment")
@@ -118,7 +118,7 @@ async def review(obligation_id: int, review: FindingReviewIn) -> FindingOut:
             raise InvalidReviewError("Nothing to save: the edits match the stored finding")
         await assessment.save(update_fields=["draft_text", "action_text", "updated_at"])
         await audit_repository.add(
-            review.actor, "Saved finding edits", target, comment or f"Updated the {' and '.join(edited)}", obligation.circular_id
+            actor, "Saved finding edits", target, comment or f"Updated the {' and '.join(edited)}", obligation.circular_id
         )
         return await get_finding(obligation_id)
 
@@ -127,7 +127,7 @@ async def review(obligation_id: int, review: FindingReviewIn) -> FindingOut:
     status = (ReviewStatus.EDITED if has_edits else ReviewStatus.APPROVED) if approved else ReviewStatus.REJECTED
     assessment.review_status = status
     assessment.reviewer_comment = comment
-    assessment.reviewed_by = review.actor
+    assessment.reviewed_by = actor
     assessment.reviewed_at = datetime.now(timezone.utc)
     await assessment.save()
     obligation.review_status = status
@@ -139,9 +139,9 @@ async def review(obligation_id: int, review: FindingReviewIn) -> FindingOut:
         detail = comment or (
             f"Assigned {', '.join(item.code for item in items)} to {', '.join(owners)}" if items else "Approved without linked actions"
         )
-        await audit_repository.add(review.actor, "Approved finding", target, detail, obligation.circular_id)
+        await audit_repository.add(actor, "Approved finding", target, detail, obligation.circular_id)
     else:
         cancelled = await _cancel_fully_rejected(items)
         detail = comment + (f" (cancelled {', '.join(cancelled)})" if cancelled else "")
-        await audit_repository.add(review.actor, "Rejected finding", target, detail, obligation.circular_id)
+        await audit_repository.add(actor, "Rejected finding", target, detail, obligation.circular_id)
     return await get_finding(obligation_id)

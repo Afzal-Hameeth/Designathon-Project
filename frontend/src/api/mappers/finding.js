@@ -63,6 +63,7 @@ export function toFinding(f) {
     circularNo: f.circular.circular_no || f.circular.file_name,
     circular: f.circular.subject || f.circular.file_name,
     clause: clauseLabel(f.clause_ref),
+    clauseRef: f.clause_ref,
     quote: f.citation,
     quoteVerified: f.quote_verified,
     coverage: COVERAGE_LABELS[a.coverage],
@@ -80,7 +81,7 @@ export function toFinding(f) {
     control: labelled(controlId, matches, 'No control mapped'),
     controlStatus: matches.get(controlId)?.snapshot?.status || null,
     systems: a.system_ids.map(id => matches.get(id)?.snapshot?.name || id),
-    owner: primary?.owner?.name || ownerMatch?.snapshot?.name || 'Unassigned',
+    owner: primary?.owner?.name || ownerMatch?.snapshot?.name || (a.coverage === 'covered' ? 'No action needed' : 'Owner being assigned'),
     ownerId: primary?.owner_id || a.owner_ids[0] || null,
     actionCode: primary?.code || null,
     actionCodes: liveActions.map(item => item.code),
@@ -100,6 +101,5 @@ export function toFinding(f) {
     reviewedBy: a.reviewed_by,
     reviewedAt: a.reviewed_at,
     model: a.model,
-    promptVersion: a.prompt_version,
   }
 }

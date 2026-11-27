@@ -7,9 +7,10 @@ import { invalidateAll } from './invalidate'
 export function useReviewFinding() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ id, actor, decision = null, comment = null, draftText, actionText }) => api.patch(
+    // The server records the decision under the signed-in officer's name.
+    mutationFn: ({ id, decision = null, comment = null, draftText, actionText }) => api.patch(
       endpoints.findingReview(id),
-      { actor, decision, comment, draft_text: draftText ?? null, action_text: actionText ?? null },
+      { decision, comment, draft_text: draftText ?? null, action_text: actionText ?? null },
     ),
     onSuccess: () => invalidateAll(queryClient),
   })

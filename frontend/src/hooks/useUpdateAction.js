@@ -8,8 +8,9 @@ import { invalidateAll } from './invalidate'
 export function useUpdateAction() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ code, actor, status, ownerId, dueDate, title, description, comment }) => {
-      const body = { actor, status, owner_id: ownerId, due_date: dueDate, title, description, comment }
+    // The server records the change under the signed-in person's name.
+    mutationFn: ({ code, status, ownerId, dueDate, title, description, comment }) => {
+      const body = { status, owner_id: ownerId, due_date: dueDate, title, description, comment }
       Object.keys(body).forEach(key => { if (body[key] === undefined) delete body[key] })
       return api.patch(endpoints.action(code), body)
     },

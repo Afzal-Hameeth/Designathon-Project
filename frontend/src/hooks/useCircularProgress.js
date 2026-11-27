@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { circularSocketUrl } from '../api/ws'
+import { openCircularSocket } from '../api/ws'
 import { invalidateAll } from './invalidate'
 
 const IDLE = { events: [], latest: null, connected: false, finished: false, error: null }
@@ -13,7 +13,7 @@ export function useCircularProgress(circularId) {
 
   useEffect(() => {
     if (circularId == null) return undefined
-    const socket = new WebSocket(circularSocketUrl(circularId))
+    const socket = openCircularSocket(circularId)
     const update = change => setProgress(state => ({ ...(state.id === circularId ? state : IDLE), id: circularId, ...change(state) }))
 
     socket.onopen = () => update(() => ({ connected: true }))

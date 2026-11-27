@@ -5,7 +5,6 @@ from collections.abc import Awaitable, Callable
 
 from config import settings
 from database.models import Circular, CircularStatus
-from prompts.gap_assessment import PROMPT_VERSION
 from repositories import gap_repository, obligation_repository
 from services.gap_analysis.assessor import AssessmentInput, AssessmentOutcome, GapAssessor
 from services.gap_analysis.context import context_hash, render_evidence
@@ -48,7 +47,7 @@ class GapAnalyser:
     async def run(self, circular: Circular, emit: Emit) -> dict[str, int]:
         obligations = await obligation_repository.list_for_circular(circular.id)
         if not obligations:
-            await gap_repository.replace_for_circular(circular.id, [], [], self.llm.model, PROMPT_VERSION)
+            await gap_repository.replace_for_circular(circular.id, [], [], self.llm.model)
             await emit(circular, CircularStatus.ANALYSING, "No obligations to analyse", ASSESSMENT_PROGRESS_END)
             return await gap_repository.summary(circular.id)
 
@@ -79,7 +78,7 @@ class GapAnalyser:
         result = await self.assessor.assess(circular_summary(circular), inputs, on_batch_done)
         if not result.outcomes:
             raise RuntimeError(f"Gap assessment produced no verdicts: {result.failed[0][1] if result.failed else 'unknown error'}")
-        await gap_repository.replace_for_circular(circular.id, inputs, result.outcomes, self.llm.model, PROMPT_VERSION)
+        await gap_repository.replace_for_circular(circular.id, inputs, result.outcomes, self.llm.model)
         if result.failed:
             await emit(
                 circular, CircularStatus.ANALYSING,

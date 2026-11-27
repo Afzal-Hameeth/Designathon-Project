@@ -1,13 +1,14 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from database.models import Circular
+from routers.auth_dependencies import current_user
 from routers.dependencies import get_circular_or_404, get_circular_service_dep
 from schemas.action_plan_api import ActionPlanOut
 from schemas.circular_api import CircularOut, SubmitCircularOut
 from services.action_plans.report import action_plan_out
 from services.circulars.circular_service import CircularBusyError, CircularService, NothingToAnalyseError
 
-router = APIRouter(prefix="/api/circulars", tags=["action plans"])
+router = APIRouter(prefix="/api/circulars", tags=["action plans"], dependencies=[Depends(current_user)])
 
 
 @router.get("/{circular_id}/action-plan", response_model=ActionPlanOut)

@@ -1,7 +1,7 @@
-"""Retrieves the company evidence relevant to an obligation from the Neo4j company graph.
+"""Retrieves the company evidence relevant to an obligation from the company graph (Neo4j or SQLite, see NEO4J_FLAG).
 
 1. Policy sections: vector search (policy_section_vec) and full-text search (policy_section_text), merged with
-   reciprocal rank fusion.
+   reciprocal rank fusion. In SQLite these are cosine similarity and BM25.
 2. Controls and systems: direct vector search (control_vec, system_vec), so evidence that is not linked to a
    matched section is still found.
 3. Graph expansion from those seeds along fixed relationship rules (parent and child sections, references,
@@ -15,12 +15,9 @@ import asyncio
 import logging
 from dataclasses import dataclass
 
-from neo4j.exceptions import ClientError
-
-from database.neo4j_client import get_session
+from services.company_graph.access import open_graph
 from services.company_graph.nodes import EvidenceNode
-from services.company_graph.search import Rules, expand, load_seeds, vector_search
-from services.text_match import lucene_escape, lucene_phrase
+from services.company_graph.search import Rules
 from utils.embedding_model import EmbeddingModel
 
 logger = logging.getLogger(__name__)
@@ -32,8 +29,6 @@ CONTROL_VECTOR_LIMIT = 5
 SYSTEM_VECTOR_LIMIT = 3
 RRF_K = 60
 MAX_EXPANSION_ROUNDS = 4
-
-SECTION_FULLTEXT_INDEX = "policy_section_text"
 
 SEED_RULES: Rules = {
     "PolicySection": [
@@ -101,40 +96,26 @@ class EvidenceRetriever:
         return list(await asyncio.gather(*(run(query, vector) for query, vector in zip(queries, vectors))))
 
     async def retrieve(self, query: EvidenceQuery, vector: list[float]) -> ObligationEvidence:
-        async with get_session() as session:
+        async with open_graph() as graph:
             section_hits = _fuse(
                 {
-                    "vector": await vector_search(session, "PolicySection", vector, SECTION_VECTOR_LIMIT),
-                    "fulltext": await self._fulltext_sections(session, query),
+                    "vector": await graph.vector_search("PolicySection", vector, SECTION_VECTOR_LIMIT),
+                    "fulltext": await graph.fulltext_sections(query.topic, query.text, SECTION_FULLTEXT_LIMIT),
                 },
                 FUSED_SECTION_LIMIT,
             )
-            control_hits = await vector_search(session, "Control", vector, CONTROL_VECTOR_LIMIT)
-            system_hits = await vector_search(session, "System", vector, SYSTEM_VECTOR_LIMIT)
+            control_hits = await graph.vector_search("Control", vector, CONTROL_VECTOR_LIMIT)
+            system_hits = await graph.vector_search("System", vector, SYSTEM_VECTOR_LIMIT)
 
             seeds = (
                 [("PolicySection", node_id, score, method) for node_id, score, method in section_hits]
                 + [("Control", node_id, score, "vector") for node_id, score in control_hits]
                 + [("System", node_id, score, "vector") for node_id, score in system_hits]
             )
-            nodes = await load_seeds(session, seeds)
-            await expand(session, nodes, SEED_RULES, FOLLOW_RULES, MAX_EXPANSION_ROUNDS)
+            nodes = await graph.load_seeds(seeds)
+            await graph.expand(nodes, SEED_RULES, FOLLOW_RULES, MAX_EXPANSION_ROUNDS)
 
         ordered = list(nodes.values())
         for rank, node in enumerate(ordered, start=1):
             node.rank = rank
         return ObligationEvidence(nodes=ordered)
-
-    async def _fulltext_sections(self, session, query: EvidenceQuery) -> list[tuple[str, float]]:
-        terms = lucene_escape(f"{query.topic} {query.text}".lower())
-        search = f"{lucene_phrase(query.topic.lower())}^2 {terms}" if query.topic.strip() else terms
-        try:
-            result = await session.run(
-                f"CALL db.index.fulltext.queryNodes('{SECTION_FULLTEXT_INDEX}', $search) YIELD node, score "
-                f"RETURN node.id AS id, score LIMIT {SECTION_FULLTEXT_LIMIT}",
-                search=search,
-            )
-            return [(record["id"], round(float(record["score"]), 4)) async for record in result]
-        except ClientError as error:
-            logger.warning("Full-text section search failed, using vector results only: %s", error.message)
-            return []

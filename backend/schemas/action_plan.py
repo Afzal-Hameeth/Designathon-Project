@@ -22,7 +22,7 @@ class ActionItemDraft(BaseModel):
     description: str = Field(description="What exactly must change and where, 2-4 sentences, keeping the regulatory numbers")
     action_type: ActionType
     priority: Priority
-    owner_id: str | None = Field(description="Owner id from the owner directory who is accountable for this action")
+    owner_id: str = Field(description="Owner id from the owner directory who is accountable for this action")
     obligation_codes: list[str] = Field(description="Codes of the open gaps this action closes")
     section_ids: list[str] = Field(description="PolicySection ids to amend or that this action relies on")
     control_ids: list[str] = Field(description="Control ids to add, redesign or test")
@@ -40,3 +40,13 @@ class ActionItemDraft(BaseModel):
 class ActionPlanDraft(BaseModel):
     summary: str = Field(description="3-5 sentence overview of the open gaps and how the plan closes them")
     items: list[ActionItemDraft]
+
+
+class OwnerChoice(BaseModel):
+    action_key: str = Field(description="The key of the action, exactly as given")
+    owner_id: str = Field(description="Owner id from the owner directory")
+    reason: str = Field(description="One sentence on why this owner is accountable")
+
+
+class OwnerChoiceList(BaseModel):
+    choices: list[OwnerChoice]

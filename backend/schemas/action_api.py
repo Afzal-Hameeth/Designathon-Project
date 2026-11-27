@@ -14,9 +14,8 @@ class ActionOut(ActionItemOut):
 
 
 class ActionUpdateIn(BaseModel):
-    actor: str = Field(min_length=1, description="Name of the person making the change")
     status: ActionStatus | None = None
-    owner_id: str | None = Field(None, description="Owner id from the company graph")
+    owner_id: str | None = Field(None, description="Id of a responsible owner (see GET /api/owners)")
     due_date: date | None = None
     title: str | None = None
     description: str | None = None

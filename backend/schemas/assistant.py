@@ -5,7 +5,25 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-Verdict = Literal["allowed", "not_allowed", "conditional", "unclear"]
+PolicyVerdict = Literal["allowed", "not_allowed", "conditional", "unclear"]
+# `general` is a conversational reply (a greeting, what Aegis can do, an off-topic refusal): no policy claim, so no
+# citations.
+Verdict = Literal["allowed", "not_allowed", "conditional", "unclear", "general"]
+Intent = Literal["greeting", "domain_general", "policy", "off_topic"]
+
+
+class AssistantRoute(BaseModel):
+    """The assistant's first decision: what kind of message this is, which decides what it does next."""
+
+    intent: Intent = Field(description="greeting, domain_general, policy or off_topic")
+
+
+class ConversationReply(BaseModel):
+    answer: str = Field(description="A short, friendly reply of one to four sentences")
+
+
+class QueryRewrite(BaseModel):
+    search_query: str = Field(description="A new search phrase for the approved policies, worded differently")
 
 
 class AnswerCitation(BaseModel):
@@ -15,14 +33,16 @@ class AnswerCitation(BaseModel):
 
 class AssistantAnswer(BaseModel):
     answer: str = Field(description="Plain-language answer of 2-5 sentences, based only on the company context")
-    verdict: Verdict
+    verdict: PolicyVerdict
     citations: list[AnswerCitation] = Field(description="The context passages the answer relies on")
-    follow_up: str | None = Field(description="Who to contact or what to do next, naming the owner when one is shown")
+    follow_up: str | None = Field(
+        description="The owner to contact about this answer: the owner linked to a cited policy, control or system, "
+        "as 'Name (Role), owner of the <name>'; null when nothing cited has a linked owner"
+    )
 
 
 class AskIn(BaseModel):
-    question: str = Field(min_length=3, max_length=2000)
-    asked_by: str | None = Field(None, description="Name of the employee asking")
+    question: str = Field(min_length=1, max_length=2000)
 
 
 class CitationOut(BaseModel):

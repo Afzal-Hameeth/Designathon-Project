@@ -1,29 +1,40 @@
-"""Read access to the Owner nodes of the Neo4j company graph."""
+"""The responsible owners that actions can be assigned to.
 
-from database.neo4j_client import get_session
-from services.company_graph.nodes import snapshot
-
-_OWNERS_QUERY = """
-MATCH (o:Owner)
-OPTIONAL MATCH (n)-[:OWNED_BY]->(o)
-WITH o, collect(DISTINCT {label: labels(n)[0], id: n.id}) AS owns
-RETURN properties(o) AS props, owns
-ORDER BY o.name
+Owners are filled from the Owner nodes of the company graph (see services.auth.user_seed). Inactive owners
+cannot be assigned new work.
 """
 
+from database.models import ResponsibleOwner
 
-def _owner(props: dict, owns: list[dict]) -> dict:
-    return {**snapshot(props), "owns": sorted((item for item in owns if item["id"]), key=lambda item: item["id"])}
+
+def owner_snapshot(owner: ResponsibleOwner) -> dict:
+    """The owner details stored on an action item, in the shape the company graph uses for Owner nodes."""
+    return {
+        "id": owner.id,
+        "employee_id": owner.employee_id,
+        "name": owner.name,
+        "role": owner.role,
+        "department": owner.department,
+        "email": owner.email,
+    }
 
 
 async def list_owners() -> list[dict]:
-    async with get_session() as session:
-        result = await session.run(_OWNERS_QUERY)
-        return [_owner(record["props"], record["owns"]) async for record in result]
+    return [owner_snapshot(owner) for owner in await ResponsibleOwner.filter(is_active=True)]
 
 
 async def get_owner(owner_id: str) -> dict | None:
-    async with get_session() as session:
-        result = await session.run("MATCH (o:Owner {id: $id}) RETURN properties(o) AS props", id=owner_id)
-        record = await result.single()
-    return snapshot(record["props"]) if record else None
+    owner = await ResponsibleOwner.get_or_none(id=owner_id, is_active=True)
+    return owner_snapshot(owner) if owner is not None else None
+
+
+async def add_missing(owners: list[dict]) -> int:
+    """Adds Owner nodes that are not in the table yet; existing rows are left as they are. Returns how many were added."""
+    known = set(await ResponsibleOwner.all().values_list("id", flat=True))
+    missing = [owner for owner in owners if owner["id"] not in known]
+    for owner in missing:
+        await ResponsibleOwner.create(
+            id=owner["id"], employee_id=owner.get("employee_id"), name=owner["name"], role=owner.get("role"),
+            department=owner.get("department"), email=owner.get("email"),
+        )
+    return len(missing)

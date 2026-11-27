@@ -8,7 +8,7 @@ import { queryKeys } from '../api/queryKeys'
 export function useAskAssistant() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ question, askedBy }) => api.post(endpoints.assistantAsk(), { question, asked_by: askedBy || null }),
+    mutationFn: ({ question }) => api.post(endpoints.assistantAsk(), { question }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.assistantHistory }),
   })
 }

@@ -8,7 +8,7 @@ from database.models import ActionItem, ActionPlan, Circular
 from services.action_plans.planner import DraftedPlan
 
 
-async def replace_for_circular(circular: Circular, drafted: DraftedPlan, model: str, prompt_version: str) -> ActionPlan:
+async def replace_for_circular(circular: Circular, drafted: DraftedPlan, model: str) -> ActionPlan:
     async with in_transaction():
         plan_ids = await ActionPlan.filter(circular_id=circular.id).values_list("id", flat=True)
         await ActionItem.filter(plan_id__in=plan_ids).delete()
@@ -18,7 +18,6 @@ async def replace_for_circular(circular: Circular, drafted: DraftedPlan, model: 
             summary=drafted.summary,
             open_gap_codes=drafted.open_gap_codes,
             model=model,
-            prompt_version=prompt_version,
             validation_notes=drafted.validation_notes,
             generated_at=datetime.now(timezone.utc),
         )

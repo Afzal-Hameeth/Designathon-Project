@@ -1,11 +1,12 @@
-from fastapi import APIRouter, HTTPException
-from neo4j.exceptions import ServiceUnavailable
+from fastapi import APIRouter, Depends, HTTPException
 
+from database.models import UserAccount
+from routers.auth_dependencies import current_user
 from schemas.action_api import ActionOut, ActionUpdateIn
 from services.action_plans import action_service
 from services.action_plans.action_service import ActionNotFoundError, InvalidActionUpdateError
 
-router = APIRouter(prefix="/api/actions", tags=["actions"])
+router = APIRouter(prefix="/api/actions", tags=["actions"], dependencies=[Depends(current_user)])
 
 
 @router.get("", response_model=list[ActionOut])
@@ -22,12 +23,10 @@ async def get_action(code: str):
 
 
 @router.patch("/{code}", response_model=ActionOut)
-async def update_action(code: str, update: ActionUpdateIn):
+async def update_action(code: str, update: ActionUpdateIn, user: UserAccount = Depends(current_user)):
     try:
-        return await action_service.update(code, update)
+        return await action_service.update(code, update, user)
     except ActionNotFoundError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except InvalidActionUpdateError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
-    except ServiceUnavailable as error:
-        raise HTTPException(status_code=503, detail=f"Neo4j is not reachable: {error}") from error

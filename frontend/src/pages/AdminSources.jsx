@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
 import Badge from '../components/Badge'
 import Topbar from '../components/Topbar'
+import Portal from '../components/Portal'
 import { useApp } from '../context/AppContext'
 import { useEscape } from '../utils/hooks'
 import { useGraphSummary } from '../hooks/useGraphSummary'
@@ -13,18 +14,18 @@ function GraphModal({ summary, onClose, onSynced, onFailed }) {
   const sync = useSyncGraph()
   useEscape(onClose)
   const run = () => sync.mutate(undefined, { onSuccess: onSynced, onError: onFailed })
-  return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal graph-modal" role="dialog" aria-modal="true" aria-label="Organization knowledge graph">
+  return <Portal><div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal graph-modal" role="dialog" aria-modal="true" aria-label="Organization knowledge graph">
     <div className="modal-head"><div><h2>Organization knowledge graph</h2><p>Neo4j · {summary ? `${summary.total_nodes} nodes · ${summary.total_relationships} relationships` : 'Loading…'}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
     <div className="network-map"><span className="node center">Policies</span><span className="node n1">Controls</span><span className="node n2">Systems</span><span className="node n3">Owners</span><span className="node n4">Domains</span><i/><i/><i/><i/></div>
     <div className="graph-legend"><Badge tone="info">{count(summary, 'Policy')} policies · {count(summary, 'PolicySection')} sections</Badge><Badge tone="success">{count(summary, 'Control')} controls</Badge><Badge>{count(summary, 'System')} systems</Badge><Badge>{count(summary, 'Owner')} owners</Badge></div>
     <div className="modal-actions"><button className="secondary" onClick={onClose}>Close</button><button className="primary" onClick={run} disabled={sync.isPending}><Icon name="refresh" size={15}/> {sync.isPending ? 'Synchronizing…' : 'Synchronize graph'}</button></div>
-  </div></div>
+  </div></div></Portal>
 }
 
 function SourceModal({ doc, onClose, onRemove, onReindex }) {
   useEscape(onClose)
   const [confirming, setConfirming] = useState(false)
-  return <div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal" role="dialog" aria-modal="true" aria-label={doc.name}>
+  return <Portal><div className="modal-backdrop" onMouseDown={e => e.target === e.currentTarget && onClose()}><div className="modal" role="dialog" aria-modal="true" aria-label={doc.name}>
     <div className="modal-head"><div><Badge tone={doc.status === 'Indexed' ? 'success' : 'warning'}>{doc.status}</Badge><h2>{doc.name}</h2><p>{doc.type} · {doc.owner}</p></div><button className="icon-button" onClick={onClose} aria-label="Close"><Icon name="close"/></button></div>
     <div className="detail-summary"><section><b>{doc.chunks}</b><span>Indexed sections</span></section><section><b>384</b><span>Vector dimensions</span></section><section><b>{doc.updated}</b><span>Last updated</span></section></div>
     {confirming
@@ -35,7 +36,7 @@ function SourceModal({ doc, onClose, onRemove, onReindex }) {
         ? <><button className="secondary" onClick={() => setConfirming(false)}>Keep source</button><button className="primary danger" onClick={onRemove}><Icon name="trash" size={15}/> Yes, remove</button></>
         : <><button className="danger-outline" onClick={() => setConfirming(true)}><Icon name="trash" size={15}/> Remove</button><button className="secondary" onClick={onReindex}><Icon name="refresh" size={15}/> Re-index</button><button className="primary" onClick={onClose}>Done</button></>}
     </div>
-  </div></div>
+  </div></div></Portal>
 }
 
 export default function AdminSources() {

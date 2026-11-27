@@ -9,10 +9,9 @@ import { invalidateAll } from './invalidate'
 export function useUploadCircular() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: async ({ file, actor, force = false }) => {
+    mutationFn: async ({ file, force = false }) => {
       const form = new FormData()
       form.append('file', file)
-      if (actor) form.append('actor', actor)
       const { body } = await api.upload(endpoints.circulars(), form, { force: force || undefined })
       return { circular: toCircular(body.circular), duplicate: body.duplicate }
     },

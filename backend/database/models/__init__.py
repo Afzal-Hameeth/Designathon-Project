@@ -10,12 +10,14 @@ from database.models.circular import (
     CircularStatus,
     ProcessingEvent,
 )
+from database.models.company_graph import GraphNode, GraphRelationship
 from database.models.gap import Coverage, GapAssessment, ObligationMatch
 from database.models.obligation import Obligation, ReviewStatus
+from database.models.user import ResponsibleOwner, UserAccount, UserRole
 
 __models__ = [
     Circular, CircularClause, ProcessingEvent, Obligation, ObligationMatch, GapAssessment, ActionPlan, ActionItem,
-    AuditEvent, AssistantExchange,
+    AuditEvent, AssistantExchange, GraphNode, GraphRelationship, UserAccount, ResponsibleOwner,
 ]
 
 __all__ = [
@@ -30,8 +32,13 @@ __all__ = [
     "CircularStatus",
     "Coverage",
     "GapAssessment",
+    "GraphNode",
+    "GraphRelationship",
     "ObligationMatch",
     "ProcessingEvent",
     "Obligation",
+    "ResponsibleOwner",
     "ReviewStatus",
+    "UserAccount",
+    "UserRole",
 ]

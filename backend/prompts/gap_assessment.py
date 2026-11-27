@@ -1,7 +1,5 @@
 """Prompt for judging how well the company's policies, controls and systems cover each obligation."""
 
-PROMPT_VERSION = "gap-assessment-v2"
-
 SYSTEM_INSTRUCTION = """\
 You are a compliance gap analyst for a regulated organisation. For each regulatory obligation you receive the \
 company evidence retrieved for it: policy sections, policies, controls, systems and owners, each shown as \

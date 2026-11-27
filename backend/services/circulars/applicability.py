@@ -4,27 +4,24 @@
 - Organisation side: its registered entity types plus LLM-generated aliases (regulatory umbrella terms,
   legal form, roles), generated once and stored on the Organization node as `entity_aliases`.
 
-An obligation applies when one of its aliases matches the Organization node through the `organization_text`
-full-text index (phrase query over name, entity types, aliases and description), or when an alias embedding
+An obligation applies when one of its aliases matches the Organization node as a phrase over its name, entity
+types, aliases and description (the `organization_text` full-text index in Neo4j, a token match in SQLite;
+see NEO4J_FLAG), or when an alias embedding
 is close enough to one of the organisation's alias embeddings. The method, alias and score are kept as evidence.
 """
 
 import logging
 from dataclasses import dataclass
 
-from neo4j.exceptions import DriverError, Neo4jError
-
-from database.neo4j_client import get_session
+from database.neo4j_client import DriverError, Neo4jError
 from prompts.organization_profile import SYSTEM_INSTRUCTION, build_profile_prompt
 from schemas.circular_extraction import OrganizationAliases
 from services.circulars.consolidator import ConsolidatedObligation
-from services.text_match import lucene_phrase
+from services.company_graph.access import open_graph
 from utils.embedding_model import EmbeddingModel
 from utils.llm import GeminiLLM, LLMError
 
 logger = logging.getLogger(__name__)
-
-ORGANIZATION_FULLTEXT_INDEX = "organization_text"
 
 
 @dataclass
@@ -45,7 +42,7 @@ class ApplicabilityMatcher:
         self.embedder = embedder
         self.vector_threshold = vector_threshold
 
-    async def _organization_aliases(self, session, record) -> list[str]:
+    async def _organization_aliases(self, graph, record) -> list[str]:
         if record["entity_aliases"]:
             return list(record["entity_aliases"])
         result = await self.llm.generate_json(
@@ -59,38 +56,18 @@ class ApplicabilityMatcher:
             SYSTEM_INSTRUCTION,
         )
         aliases = _unique(result.aliases)
-        await (await session.run(
-            "MATCH (o:Organization {id: $id}) SET o.entity_aliases = $aliases", id=record["id"], aliases=aliases
-        )).consume()
+        await graph.save_organization_aliases(record["id"], aliases)
         logger.info("Stored %s entity aliases on organisation %s", len(aliases), record["id"])
         return aliases
 
-    async def _load_profile(self, session) -> OrganizationProfile | None:
-        result = await session.run(
-            "MATCH (o:Organization) RETURN o.id AS id, o.name AS name, o.entity_types AS entity_types, "
-            "o.registrations AS registrations, o.description AS description, o.entity_aliases AS entity_aliases LIMIT 1"
-        )
-        record = await result.single()
+    async def _load_profile(self, graph) -> OrganizationProfile | None:
+        record = await graph.load_organization()
         if record is None:
             return None
-        terms = _unique([*(record["entity_types"] or []), *await self._organization_aliases(session, record)])
+        terms = _unique([*(record["entity_types"] or []), *await self._organization_aliases(graph, record)])
         return OrganizationProfile(
             id=record["id"], name=record["name"], terms=terms, term_vectors=await self.embedder.aembed(terms)
         )
-
-    async def _fulltext_scores(self, session, aliases: list[str], organization_id: str) -> dict[str, float]:
-        scores: dict[str, float] = {}
-        for alias in aliases:
-            result = await session.run(
-                f"CALL db.index.fulltext.queryNodes('{ORGANIZATION_FULLTEXT_INDEX}', $search) YIELD node, score "
-                "WHERE node.id = $organization_id RETURN score",
-                search=lucene_phrase(alias),
-                organization_id=organization_id,
-            )
-            record = await result.single()
-            if record is not None:
-                scores[alias.lower()] = float(record["score"])
-        return scores
 
     async def assess(self, obligations: list[ConsolidatedObligation]) -> None:
         if not obligations:
@@ -99,11 +76,11 @@ class ApplicabilityMatcher:
         unique_aliases = _unique([alias for aliases in aliases_by_code.values() for alias in aliases])
 
         try:
-            async with get_session() as session:
-                profile = await self._load_profile(session)
+            async with open_graph() as graph:
+                profile = await self._load_profile(graph)
                 if profile is None:
-                    raise LookupError("No Organization node found in Neo4j")
-                fulltext = await self._fulltext_scores(session, unique_aliases, profile.id)
+                    raise LookupError("No Organization node found in the company graph")
+                fulltext = await graph.organization_phrase_scores(unique_aliases, profile.id)
         except (Neo4jError, DriverError, LookupError, LLMError, OSError) as error:
             logger.warning("Applicability could not be assessed: %s", error)
             for obligation in obligations:

@@ -17,7 +17,6 @@ class AssistantExchange(Model):
     context_snapshot = fields.TextField()
     context_hash = fields.CharField(max_length=64)
     model = fields.CharField(max_length=64)
-    prompt_version = fields.CharField(max_length=32)
     asked_by = fields.CharField(max_length=128, null=True)
     created_at = fields.DatetimeField(auto_now_add=True)
 
