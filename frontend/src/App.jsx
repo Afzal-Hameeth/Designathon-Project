@@ -11,10 +11,12 @@ import ReviewQueue from './pages/ReviewQueue'
 import Actions from './pages/Actions'
 import Audit from './pages/Audit'
 import AdminSources from './pages/AdminSources'
+import AdminRegulations from './pages/AdminRegulations'
 import AdminPage from './pages/AdminPage'
 import { AppContext } from './context/AppContext'
 import { seedFindings, seedActions, seedJobs, seedUsers, defaultSettings, auditSeed, adminDocs, circulars as seedCirculars } from './data/seed'
-import { demoTodayLabel } from './utils/dates'
+import { analyzeUpload } from './data/obligations'
+import { demoTodayLabel, fromIso } from './utils/dates'
 import { formatSize } from './utils/hooks'
 
 export default function App() {
@@ -28,7 +30,7 @@ export default function App() {
   const [jobs, setJobs] = useState(seedJobs)
   const [users, setUsers] = useState(seedUsers)
   const [settings, setSettings] = useState(defaultSettings)
-  const [upload, setUpload] = useState(false)
+  const [upload, setUpload] = useState(null) // null, 'source' or 'regulation'
   const [chat, setChat] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [unread, setUnread] = useState(true)
@@ -61,10 +63,10 @@ export default function App() {
     autoCollapsed.current = false
     setFocus(null)
     setChat(false)
-    setUpload(false)
+    setUpload(null)
     setPage(r === 'admin' ? 'sources' : 'dashboard')
   }
-  const logout = () => { setRole(null); setChat(false); setUpload(false); setToast(null) }
+  const logout = () => { setRole(null); setChat(false); setUpload(null); setToast(null) }
 
   const addAudit = (action, target, detail) => setAudit(rows => [
     role === 'admin'
@@ -78,46 +80,53 @@ export default function App() {
     severity: f.severity, due: f.due, regulator: f.regulator, clause: f.clause, status: 'Assigned',
   }, ...list.filter(a => a.findingId !== f.id)])
 
+  // Both roles can upload; the audit entry and the "added by" name follow whoever is signed in.
   const handleUploaded = (file, meta) => {
-    if (role === 'admin') {
-      const doc = {
-        name: file.name, type: meta.type, size: formatSize(file.size), updated: 'Just now',
-        chunks: Math.min(220, Math.max(8, Math.round(file.size / 4000))), status: 'Needs review', owner: 'Compliance',
+    if (meta.mode === 'regulation') {
+      const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
+      const circular = {
+        reg: meta.regulator, title, no: meta.reference || `UPLOAD-${String(Date.now()).slice(-5)}`,
+        type: meta.docType, date: fromIso(meta.published), added: demoTodayLabel(), addedBy: role === 'admin' ? 'Admin User' : 'Priya Nair',
+        obligations: 4 + (title.length % 5), gaps: 1 + (title.length % 3), status: 'Analysis complete',
       }
-      setDocs(d => [doc, ...d.filter(x => x.name !== doc.name)])
-      addAudit('Added knowledge source', doc.name, `${doc.type} · ${doc.chunks} sections detected`)
-      notify(`${doc.name} was added and is ready for review.`)
+      // Mock analysis: list every obligation and send the gaps to the review queue.
+      const nextId = findings.reduce((max, f) => Math.max(max, f.id), 0) + 1
+      const analysis = analyzeUpload(circular, nextId)
+      circular.items = analysis.items
+      setCirculars(c => [circular, ...c.filter(x => x.no !== circular.no)])
+      setFindings(fs => [...fs.filter(f => f.circularNo !== circular.no), ...analysis.findings])
+      addAudit('Added regulation', title, `${meta.regulator} · ${circular.no} · ${circular.obligations} obligations extracted · ${analysis.findings.length} sent to review`)
+      notify(`${title} was analyzed: ${circular.obligations} obligations, ${analysis.findings.length} sent to the review queue.`)
       return
     }
-    const title = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ')
-    const circular = {
-      reg: meta.regulator, title, no: `UPLOAD-${String(circulars.length + 1).padStart(3, '0')}`, date: demoTodayLabel(),
-      obligations: 4 + (title.length % 5), gaps: 1 + (title.length % 3), status: 'Analysis complete',
+    const doc = {
+      name: file.name, type: meta.type, size: formatSize(file.size), updated: 'Just now',
+      chunks: Math.min(220, Math.max(8, Math.round(file.size / 4000))), status: 'Needs review', owner: 'Compliance',
     }
-    setCirculars(c => [circular, ...c])
-    addAudit('Added regulation', title, `${meta.regulator} · ${circular.obligations} obligations extracted · ${circular.gaps} potential gaps`)
-    notify(`${title} was analyzed: ${circular.obligations} obligations found.`)
+    setDocs(d => [doc, ...d.filter(x => x.name !== doc.name)])
+    addAudit('Added knowledge source', doc.name, `${doc.type} · ${doc.chunks} sections detected`)
+    notify(`${doc.name} was added and is ready for review.`)
   }
-
   const context = {
-    role, findings, setFindings, actions, setActions, circulars, docs, setDocs, jobs, setJobs, users, setUsers,
+    role, findings, setFindings, actions, setActions, circulars, setCirculars, docs, setDocs, jobs, setJobs, users, setUsers,
     settings, setSettings, audit, addAudit, createAction, notify, navigate, openFinding, unread, setUnread,
-    openUpload: () => setUpload(true),
+    openUpload: mode => setUpload(mode === 'regulation' ? 'regulation' : 'source'),
   }
 
   if (!role) return <Login onLogin={login}/>
   return <AppContext.Provider value={context}>
-    <Shell role={role} page={page} setPage={navigate} onLogout={logout} pending={pending} openAssistant={() => setChat(true)} collapsed={collapsed} onToggle={toggleSidebar}>
+    <Shell role={role} page={page} setPage={navigate} onLogout={logout} pending={pending} collapsed={collapsed} onToggle={toggleSidebar}>
       {role === 'officer' && page === 'dashboard' && <Dashboard/>}
       {role === 'officer' && page === 'circulars' && <Circulars/>}
       {role === 'officer' && page === 'review' && <ReviewQueue key={focus?.n ?? 0} initialId={focus?.id ?? null}/>}
       {role === 'officer' && page === 'actions' && <Actions/>}
       {role === 'officer' && page === 'audit' && <Audit/>}
       {role === 'admin' && page === 'sources' && <AdminSources/>}
-      {role === 'admin' && page !== 'sources' && <AdminPage page={page}/>}
+      {role === 'admin' && page === 'regulations' && <AdminRegulations/>}
+      {role === 'admin' && page !== 'sources' && page !== 'regulations' && <AdminPage page={page}/>}
       {role === 'officer' && <button className={`chat-fab ${page === 'review' ? 'above-bar' : ''}`} onClick={() => setChat(!chat)} aria-expanded={chat}><Icon name="sparkle"/><span>Ask Aegis</span></button>}
       {chat && <Chat close={() => setChat(false)}/>}
-      {upload && <UploadModal admin={role === 'admin'} close={() => setUpload(false)} onDone={handleUploaded}/>}
+      {upload && <UploadModal mode={upload} close={() => setUpload(null)} onDone={handleUploaded}/>}
     </Shell>
     <Toast toast={toast} onClose={() => setToast(null)}/>
   </AppContext.Provider>
