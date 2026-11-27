@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import Icon from '../components/Icon'
+import Logo, { Wordmark } from '../components/Logo'
 import { useEscape } from '../utils/hooks'
 import './Login.css'
 
@@ -105,7 +106,7 @@ export default function Login({ onLogin }) {
     <div className="lp-floor"/>
 
     <header className="lp-top">
-      <div className="lp-brand"><div className="brand-mark"><Icon name="shield" size={19}/></div><span>Aegis</span></div>
+      <div className="lp-brand"><Logo size={36}/><span><Wordmark/></span></div>
       <span className="lp-status"><i/> Regulators synced</span>
     </header>
 
@@ -152,7 +153,7 @@ function SignIn({ onClose, onLogin }) {
     <form className="sg-card" onSubmit={submit} noValidate role="dialog" aria-modal="true" aria-label="Sign in">
       <button type="button" className="sg-close" onClick={onClose} aria-label="Close"><Icon name="close" size={15}/></button>
 
-      <div className="sg-brand"><div className="brand-mark"><Icon name="shield" size={20}/></div><span>Aegis</span></div>
+      <div className="sg-brand"><Logo size={42}/><span><Wordmark/></span></div>
       <div className="sg-eyebrow">SECURE COMPLIANCE WORKSPACE</div>
       <h2>Welcome back</h2>
       <p className="sg-sub">Sign in to review regulatory changes and manage compliance actions.</p>
